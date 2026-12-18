@@ -1,0 +1,1209 @@
+// The Klauz meeting engine.
+//
+// Everyone in a meeting connects directly to everyone else (WebRTC mesh).
+// Trystero finds peers through public relays, encrypts the handshake with the
+// passcode, and gives us signed shared state, so host powers (waiting room,
+// mute, remove, polls…) can't be faked by other participants.
+
+import { joinRoom, roles, type RolesPluginApi, type Room, type TurnServerConfig, type UserIdentity } from "trystero";
+import { getHostIdentity } from "./identity";
+import {
+  blackVideoTrack,
+  getAudioContext,
+  getCamera,
+  getMic,
+  makeLevelMeter,
+  silentAudioTrack,
+} from "./media";
+import { getSettings, turnServers, pickColor } from "../lib/storage";
+import { splitRoomId } from "../lib/ids";
+
+export const APP_ID = "klauz.meet/v1";
+
+// ---------- shared types ----------
+
+export type PeerProfile = {
+  name: string;
+  color: string;
+  mic: boolean;
+  cam: boolean;
+  screen: boolean;
+  hand: number; // 0 = down, otherwise time raised
+  room: number; // -1 = main room, otherwise breakout index
+  joinedAt: number;
+};
+
+export type HostSettings = {
+  title: string;
+  waitingRoom: boolean;
+  locked: boolean;
+  admitted: string[];
+  allowChat: boolean;
+  allowScreen: boolean;
+  allowUnmute: boolean;
+  spotlight: string[];
+  captionsForAll: boolean;
+  ended: boolean;
+};
+
+export type Breakouts = {
+  open: boolean;
+  rooms: string[];
+  assign: Record<string, number>;
+  selfSelect: boolean;
+  endsAt: number; // 0 = no timer
+  broadcast: { text: string; at: number } | null;
+};
+
+export type Poll = {
+  id: string;
+  question: string;
+  options: string[];
+  multi: boolean;
+  quiz: boolean;
+  correct: number[];
+  status: "draft" | "open" | "closed";
+  shared: boolean;
+  anonymous: boolean;
+};
+
+export type Question = { id: string; text: string; ts: number; anon: boolean };
+export type QaMeta = Record<string, { answered?: boolean; live?: boolean; answer?: string; dismissed?: boolean }>;
+
+export type ChatMsg = {
+  id: string;
+  from: string; // userId
+  name: string;
+  text: string;
+  ts: number;
+  to: string | null; // private recipient userId
+  room: number;
+};
+
+export type Caption = { id: string; from: string; name: string; text: string; ts: number; final: boolean };
+export type Reaction = { id: string; from: string; emoji: string; ts: number };
+
+type Cmd =
+  | { type: "mute"; target: string }
+  | { type: "stopVideo"; target: string }
+  | { type: "muteAll" }
+  | { type: "lowerHands" }
+  | { type: "lowerHand"; target: string }
+  | { type: "remove"; target: string }
+  | { type: "askUnmute"; target: string }
+  | { type: "suspend" }
+  | { type: "stopShare"; target: string };
+
+export type Phase = "connecting" | "waiting-host" | "waiting-room" | "locked" | "in" | "removed" | "ended" | "left" | "error";
+
+export type RemoteMedia = { cam?: MediaStream; screen?: MediaStream };
+
+export type JoinOptions = {
+  roomId: string;
+  passcode: string;
+  name: string;
+  micOn: boolean;
+  camOn: boolean;
+  micDeviceId?: string;
+  camDeviceId?: string;
+  linkWaitingRoom: boolean; // from the invite link, used until the host's settings arrive
+  title?: string;
+};
+
+const DEFAULT_SETTINGS: HostSettings = {
+  title: "Klauz meeting",
+  waitingRoom: false,
+  locked: false,
+  admitted: [],
+  allowChat: true,
+  allowScreen: true,
+  allowUnmute: true,
+  spotlight: [],
+  captionsForAll: false,
+  ended: false,
+};
+
+const DEFAULT_BREAKOUTS: Breakouts = {
+  open: false,
+  rooms: [],
+  assign: {},
+  selfSelect: false,
+  endsAt: 0,
+  broadcast: null,
+};
+
+const uid = () => crypto.randomUUID().slice(0, 8);
+
+// Minimal SpeechRecognition typing (not in TS DOM lib everywhere)
+type SR = {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  onresult: ((e: { resultIndex: number; results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }> }) => void) | null;
+  onend: (() => void) | null;
+  onerror: ((e: { error: string }) => void) | null;
+  start: () => void;
+  stop: () => void;
+};
+export const speechSupported = () =>
+  typeof window !== "undefined" &&
+  ("SpeechRecognition" in window || "webkitSpeechRecognition" in window);
+
+// ---------- engine ----------
+
+export class Meeting {
+  version = 0;
+  phase: Phase = "connecting";
+  error = "";
+  notice: { text: string; at: number } | null = null;
+
+  roomId: string;
+  hostUserId: string | null;
+  selfUserId = "";
+  selfPeerId = "";
+
+  // local media
+  rawStream: MediaStream | null = null; // the stream object peers receive (constant)
+  localPreview = new MediaStream(); // what we show ourselves
+  private curAudio: MediaStreamTrack | null = null;
+  private curVideo: MediaStreamTrack | null = null;
+  private placeholderVideo: MediaStreamTrack | null = null;
+  private realMic: MediaStreamTrack | null = null;
+  screenStream: MediaStream | null = null;
+  micOn = false;
+  camOn = false;
+  micDeviceId?: string;
+  camDeviceId?: string;
+
+  // remote
+  remote = new Map<string, RemoteMedia>(); // by peerId
+  peerUser = new Map<string, string>(); // peerId -> userId
+  speaking = new Set<string>(); // userIds
+  activeSpeaker: string | null = null;
+
+  chat: ChatMsg[] = [];
+  unread = 0;
+  chatOpen = false;
+  captions: Caption[] = [];
+  liveCaptions = new Map<string, Caption>(); // latest interim per user
+  reactions: Reaction[] = [];
+  captionsOn = false;
+
+  private room!: Room & RolesPluginApi;
+  private profileState!: ReturnType<Meeting["makeProfile"]>;
+  private myProfile: PeerProfile | null = null;
+  private settingsState!: ReturnType<Meeting["makeSettings"]>;
+  private breakoutState!: ReturnType<Meeting["makeBreakouts"]>;
+  private pollsState!: ReturnType<Meeting["makePolls"]>;
+  private answersState!: ReturnType<Meeting["makeAnswers"]>;
+  private questionsState!: ReturnType<Meeting["makeQuestions"]>;
+  private votesState!: ReturnType<Meeting["makeVotes"]>;
+  private qaMetaState!: ReturnType<Meeting["makeQaMeta"]>;
+  private actions!: ReturnType<Meeting["makeActions"]>;
+
+  private sentTo = new Map<MediaStream, Set<string>>();
+  private meters = new Map<string, ReturnType<typeof makeLevelMeter>>();
+  private timers: ReturnType<typeof setInterval>[] = [];
+  private listeners = new Set<() => void>();
+  private recognition: SR | null = null;
+  private linkWaitingRoom: boolean;
+  private initialTitle?: string;
+  private speakerSince = 0;
+  private lastBroadcastSeen = 0;
+
+  constructor(private opts: JoinOptions) {
+    this.roomId = opts.roomId;
+    this.hostUserId = splitRoomId(opts.roomId).host;
+    this.linkWaitingRoom = opts.linkWaitingRoom;
+    this.initialTitle = opts.title;
+    this.micDeviceId = opts.micDeviceId;
+    this.camDeviceId = opts.camDeviceId;
+  }
+
+  get passcode() {
+    return this.opts.passcode;
+  }
+  /** My current outgoing audio+video (after device swaps), e.g. for recording. */
+  private selfStreamCache: { a: MediaStreamTrack | null; v: MediaStreamTrack | null; s: MediaStream } | null = null;
+  selfStream(): MediaStream | null {
+    if (!this.curAudio || !this.curVideo) return null;
+    const c = this.selfStreamCache;
+    if (c && c.a === this.curAudio && c.v === this.curVideo) return c.s;
+    const s = new MediaStream([this.curAudio, this.curVideo]);
+    this.selfStreamCache = { a: this.curAudio, v: this.curVideo, s };
+    return s;
+  }
+
+  // ----- React glue -----
+  subscribe = (fn: () => void) => {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  };
+  getVersion = () => this.version;
+  private bump = () => {
+    this.version++;
+    for (const l of this.listeners) l();
+  };
+  private say(text: string) {
+    this.notice = { text, at: Date.now() };
+    this.bump();
+  }
+
+  // ----- state factories (typed) -----
+  private makeProfile(initial: PeerProfile) {
+    return this.room.makeUserState<PeerProfile>("profile", initial, { roles: "*" });
+  }
+  private makeSettings() {
+    return this.room.makeState<HostSettings>("settings", DEFAULT_SETTINGS, { roles: ["admin", "cohost"] });
+  }
+  private makeBreakouts() {
+    return this.room.makeState<Breakouts>("breakouts", DEFAULT_BREAKOUTS, { roles: ["admin", "cohost"] });
+  }
+  private makePolls() {
+    return this.room.makeState<Poll[]>("polls", [], { roles: ["admin", "cohost"] });
+  }
+  private makeAnswers() {
+    return this.room.makeUserState<Record<string, number[]>>("answers", {}, { roles: "*" });
+  }
+  private makeQuestions() {
+    return this.room.makeUserState<Question[]>("questions", [], { roles: "*" });
+  }
+  private makeVotes() {
+    return this.room.makeUserState<string[]>("votes", [], { roles: "*" });
+  }
+  private makeQaMeta() {
+    return this.room.makeState<QaMeta>("qa", {}, { roles: ["admin", "cohost"] });
+  }
+  private makeActions() {
+    const r = this.room;
+    return {
+      chat: r.makeAction<ChatMsg>("chat"),
+      react: r.makeAction<Reaction>("react"),
+      caption: r.makeAction<Caption>("caption"),
+      cmd: r.makeAction<Cmd>("cmd", { roles: ["admin", "cohost"] }),
+      qaPrivate: r.makeAction<{ qkey: string; text: string; name: string }>("qa-private", {
+        roles: ["admin", "cohost"],
+      }),
+      history: r.makeAction<null, { chat: ChatMsg[]; captions: Caption[] }>("history", { kind: "request" }),
+    };
+  }
+
+  // ----- joining -----
+  async join() {
+    const o = this.opts;
+    try {
+      // 1) local media, with placeholders so devices can be swapped later
+      this.placeholderVideo = blackVideoTrack();
+      let audio: MediaStreamTrack;
+      try {
+        this.realMic = await getMic(o.micDeviceId);
+        audio = this.realMic;
+      } catch {
+        this.realMic = null;
+        audio = silentAudioTrack();
+      }
+      this.micOn = !!this.realMic && o.micOn;
+      audio.enabled = this.micOn || !this.realMic;
+      let video: MediaStreamTrack = this.placeholderVideo;
+      if (o.camOn) {
+        try {
+          video = await getCamera(getSettings().lowBandwidth, o.camDeviceId);
+          this.camOn = true;
+        } catch {
+          this.camOn = false;
+        }
+      }
+      this.curAudio = audio;
+      this.curVideo = video;
+      this.rawStream = new MediaStream([audio, video]);
+      this.refreshPreview();
+
+      // 2) identity: the host uses their saved key; guests get a throwaway one
+      const hostId = await getHostIdentity();
+      const amHost = this.hostUserId === hostId.userId;
+      const identity: UserIdentity | "none" = amHost ? hostId : "none";
+      const turn = turnServers();
+
+      this.room = joinRoom(
+        {
+          appId: APP_ID,
+          password: o.passcode || undefined,
+          identity,
+          ...(turn.length ? { turnConfig: turn as TurnServerConfig[] } : {}),
+          use: [roles()],
+        },
+        this.roomId,
+      ) as unknown as Room & RolesPluginApi;
+
+      this.room.onError((err) => {
+        if (err.code === "banned") {
+          this.phase = "removed";
+          this.bump();
+        } else if (err.code === "decrypt-failed") {
+          this.say("Someone's passcode doesn't match. Check the invite link.");
+        } else if (err.code === "relay-failed") {
+          this.say("Can't reach the connection relays. Check your internet.");
+        } else if (err.code === "peer-connect-failed") {
+          this.say(
+            err.turnConfigured
+              ? "Couldn't connect to a participant."
+              : "Couldn't connect to a participant. Adding a TURN server in Settings fixes most strict networks.",
+          );
+        }
+      });
+
+      const self = await this.room.getSelf();
+      this.selfUserId = self.userId;
+      this.selfPeerId = self.peerId;
+
+      this.myProfile = {
+        name: o.name,
+        color: pickColor(o.name + self.userId),
+        mic: this.micOn,
+        cam: this.camOn,
+        screen: false,
+        hand: 0,
+        room: -1,
+        joinedAt: Date.now(),
+      };
+      this.profileState = this.makeProfile(this.myProfile);
+      void this.profileState.set(this.myProfile);
+      this.settingsState = this.makeSettings();
+      this.breakoutState = this.makeBreakouts();
+      this.pollsState = this.makePolls();
+      this.answersState = this.makeAnswers();
+      this.questionsState = this.makeQuestions();
+      this.votesState = this.makeVotes();
+      this.qaMetaState = this.makeQaMeta();
+      this.actions = this.makeActions();
+
+      this.wire();
+
+      // Host: (re)open the meeting with the link's settings
+      if (this.isHost) {
+        const meta = this.settingsState.getMeta();
+        const cur = this.settingsState.get();
+        await this.settingsState.set({
+          ...(meta ? cur : DEFAULT_SETTINGS),
+          title: this.initialTitle || (meta ? cur.title : DEFAULT_SETTINGS.title),
+          waitingRoom: meta ? cur.waitingRoom : this.linkWaitingRoom,
+          ended: false,
+        });
+      }
+
+      this.timers.push(setInterval(() => this.tick(), 250));
+      this.recompute();
+    } catch (e) {
+      this.phase = "error";
+      this.error = e instanceof Error ? e.message : String(e);
+      this.bump();
+    }
+  }
+
+  private wire() {
+    const r = this.room;
+    const a = this.actions;
+
+    r.onPeerJoin(({ peerId, userId }) => {
+      this.peerUser.set(peerId, userId);
+      this.recompute();
+    });
+    r.onPeerLeave(({ peerId }) => {
+      this.peerUser.delete(peerId);
+      this.remote.delete(peerId);
+      this.meters.get(peerId)?.stop();
+      this.meters.delete(peerId);
+      for (const set of this.sentTo.values()) set.delete(peerId);
+      this.recompute();
+    });
+    r.onPeerStream((stream, { peerId, userId, metadata }) => {
+      this.peerUser.set(peerId, userId);
+      const kind = (metadata as { kind?: string } | undefined)?.kind === "screen" ? "screen" : "cam";
+      const m = this.remote.get(peerId) ?? {};
+      m[kind] = stream;
+      this.remote.set(peerId, m);
+      if (kind === "cam") {
+        this.meters.get(peerId)?.stop();
+        this.meters.set(peerId, makeLevelMeter(stream));
+      }
+      stream.getTracks().forEach((t) => t.addEventListener("ended", () => this.bump()));
+      this.bump();
+    });
+
+    this.profileState.onChange(() => this.recompute());
+    this.settingsState.onChange((s, ctx) => {
+      if (s.ended && !this.isHost && ctx.userId !== this.selfUserId) {
+        this.phase = "ended";
+        void this.leave(false);
+      }
+      if (s.captionsForAll && !this.captionsOn && speechSupported()) this.startCaptions();
+      this.recompute();
+    });
+    this.breakoutState.onChange(() => this.recompute());
+    this.pollsState.onChange(() => this.bump());
+    this.answersState.onChange(() => this.bump());
+    this.questionsState.onChange(() => this.bump());
+    this.votesState.onChange(() => this.bump());
+    this.qaMetaState.onChange(() => this.bump());
+    r.onRoleChange(() => this.recompute());
+
+    a.chat.onMessage((m, { userId }) => {
+      if (m.from !== userId) return; // can't speak for others
+      if (!this.isAdmitted(userId)) return;
+      this.chat.push(m);
+      this.chat = this.chat.slice(-500);
+      if (!this.chatOpen && this.visibleChat(m)) this.unread++;
+      this.bump();
+    });
+    a.react.onMessage((x, { userId }) => {
+      if (x.from !== userId) return;
+      this.pushReaction(x);
+    });
+    a.caption.onMessage((c, { userId }) => {
+      if (c.from !== userId) return;
+      this.addCaption(c);
+    });
+    a.qaPrivate.onMessage((m) => {
+      this.say(`Private answer from ${m.name}: ${m.text}`);
+    });
+    a.history.onRequest(() => ({
+      chat: this.chat.filter((m) => !m.to && m.room === -1).slice(-200),
+      captions: this.captions.slice(-300),
+    }));
+    a.cmd.onMessage((c) => this.handleCmd(c));
+
+    // late joiner: ask one peer for recent chat & transcript
+    let askedHistory = false;
+    r.onPeerJoin(async ({ peerId }) => {
+      if (askedHistory) return;
+      askedHistory = true;
+      try {
+        const h = await a.history.request(null, { target: peerId, timeoutMs: 5000 });
+        const known = new Set(this.chat.map((m) => m.id));
+        this.chat = [...h.chat.filter((m) => !known.has(m.id)), ...this.chat].sort((x, y) => x.ts - y.ts);
+        const kc = new Set(this.captions.map((c) => c.id));
+        this.captions = [...h.captions.filter((c) => !kc.has(c.id)), ...this.captions].sort((x, y) => x.ts - y.ts);
+        this.bump();
+      } catch {
+        askedHistory = false;
+      }
+    });
+  }
+
+  private async setProfile(fn: (p: PeerProfile) => PeerProfile) {
+    if (!this.myProfile) return;
+    this.myProfile = fn(this.myProfile);
+    this.bump();
+    await this.profileState.set(this.myProfile);
+  }
+
+  // ----- derived info -----
+  get settings(): HostSettings {
+    if (!this.settingsState) return { ...DEFAULT_SETTINGS, waitingRoom: this.linkWaitingRoom };
+    const meta = this.settingsState.getMeta();
+    return meta ? this.settingsState.get() : { ...DEFAULT_SETTINGS, waitingRoom: this.linkWaitingRoom };
+  }
+  get breakouts(): Breakouts {
+    return this.breakoutState?.get() ?? DEFAULT_BREAKOUTS;
+  }
+  get polls(): Poll[] {
+    return this.pollsState?.get() ?? [];
+  }
+  get qaMeta(): QaMeta {
+    return this.qaMetaState?.get() ?? {};
+  }
+  rolesOf(userId: string): string[] {
+    if (!this.room) return [];
+    if (userId === this.selfUserId) return this.room.getRoles();
+    return this.room.getRoles(userId);
+  }
+  isHostUser = (userId: string) => this.rolesOf(userId).includes("admin") || userId === this.hostUserId;
+  isCohostUser = (userId: string) => this.rolesOf(userId).includes("cohost");
+  isPrivileged = (userId: string) => this.isHostUser(userId) || this.isCohostUser(userId);
+  get isHost() {
+    return !!this.selfUserId && this.selfUserId === this.hostUserId;
+  }
+  get canModerate() {
+    return !!this.selfUserId && this.isPrivileged(this.selfUserId);
+  }
+
+  isAdmitted(userId: string): boolean {
+    const s = this.settings;
+    if (this.isPrivileged(userId)) return true;
+    if (!s.waitingRoom && !s.locked) return true;
+    return s.admitted.includes(userId);
+  }
+
+  /** All users currently online, with their profile. */
+  people(): { userId: string; p: PeerProfile; self: boolean }[] {
+    if (!this.profileState) return [];
+    const all = { ...this.profileState.getAll() };
+    if (this.myProfile) all[this.selfUserId] = this.myProfile;
+    const online = new Set([this.selfUserId, ...this.peerUser.values()]);
+    return Object.entries(all)
+      .filter(([u]) => online.has(u))
+      .map(([userId, p]) => ({ userId, p, self: userId === this.selfUserId }))
+      .sort((x, y) => x.p.joinedAt - y.p.joinedAt);
+  }
+  profile(userId: string): PeerProfile | undefined {
+    if (userId === this.selfUserId && this.myProfile) return this.myProfile;
+    return this.profileState?.getAll()[userId];
+  }
+  get me(): PeerProfile | undefined {
+    return this.selfUserId ? this.profile(this.selfUserId) : undefined;
+  }
+  get myRoom() {
+    return this.me?.room ?? -1;
+  }
+  hostOnline(): boolean {
+    return this.people().some((x) => this.isHostUser(x.userId));
+  }
+  /** People in my current room who are admitted (for the video grid). */
+  roomPeople() {
+    const room = this.myRoom;
+    return this.people().filter((x) => x.p.room === room && this.isAdmitted(x.userId));
+  }
+  waitingPeople() {
+    return this.people().filter((x) => !this.isAdmitted(x.userId));
+  }
+  peerIdsOf(userId: string) {
+    return [...this.peerUser.entries()].filter(([, u]) => u === userId).map(([p]) => p);
+  }
+  mediaOf(userId: string): RemoteMedia {
+    for (const pid of this.peerIdsOf(userId)) {
+      const m = this.remote.get(pid);
+      if (m) return m;
+    }
+    return {};
+  }
+
+  // ----- recompute who gets my media; phase -----
+  private recompute() {
+    if (!this.room || ["removed", "ended", "left", "error"].includes(this.phase)) {
+      this.bump();
+      return;
+    }
+    const me = this.selfUserId;
+    const s = this.settings;
+    let phase: Phase = "in";
+    if (!this.isAdmitted(me)) {
+      if (s.locked && !s.waitingRoom) phase = "locked";
+      else phase = this.hostOnline() ? "waiting-room" : "waiting-host";
+    }
+    this.phase = phase;
+
+    // breakout assignment
+    const b = this.breakouts;
+    const myRoom = this.myRoom;
+    if (this.me) {
+      let want = myRoom;
+      if (!b.open) {
+        want = -1;
+        this.appliedAssign = undefined;
+      } else {
+        // Only a new assignment from the host moves me; otherwise I stay where I chose.
+        const a = b.assign[me];
+        if (a !== undefined && a !== this.appliedAssign) {
+          want = a;
+          this.appliedAssign = a;
+        }
+      }
+      if (want >= b.rooms.length) want = -1;
+      if (want !== myRoom) {
+        void this.setProfile((p) => ({ ...p, room: want }));
+        if (want !== -1) this.say(`You joined ${b.rooms[want]}`);
+        else if (myRoom !== -1) this.say("You're back in the main room");
+      }
+      if (b.broadcast && b.broadcast.at > this.lastBroadcastSeen) {
+        this.lastBroadcastSeen = b.broadcast.at;
+        if (Date.now() - b.broadcast.at < 60_000) this.say(`📢 Host: ${b.broadcast.text}`);
+      }
+    }
+
+    this.syncMedia();
+    this.bump();
+  }
+  private appliedAssign: number | undefined = undefined;
+
+  private desiredTargets(): string[] {
+    if (this.phase !== "in") return [];
+    const myRoom = this.myRoom;
+    const out: string[] = [];
+    for (const [peerId, userId] of this.peerUser) {
+      const p = this.profile(userId);
+      if (!p || p.room !== myRoom) continue;
+      if (!this.isAdmitted(userId)) continue;
+      out.push(peerId);
+    }
+    return out;
+  }
+
+  private syncMedia() {
+    const targets = new Set(this.desiredTargets());
+    const streams: [MediaStream, string][] = [];
+    if (this.rawStream) streams.push([this.rawStream, "cam"]);
+    if (this.screenStream) streams.push([this.screenStream, "screen"]);
+    for (const [stream, kind] of streams) {
+      const sent = this.sentTo.get(stream) ?? new Set<string>();
+      const add = [...targets].filter((t) => !sent.has(t));
+      const remove = [...sent].filter((t) => !targets.has(t));
+      if (add.length) {
+        add.forEach((t) => sent.add(t));
+        this.room.addStream(stream, { target: add, metadata: { kind } }).catch(() => add.forEach((t) => sent.delete(t)));
+      }
+      if (remove.length) {
+        remove.forEach((t) => sent.delete(t));
+        this.room.removeStream(stream, { target: remove });
+      }
+      this.sentTo.set(stream, sent);
+    }
+  }
+
+  // ----- periodic: speaking detection, breakout timer -----
+  private localMeter: ReturnType<typeof makeLevelMeter> | null = null;
+  private tick() {
+    const levels = new Map<string, number>();
+    for (const [peerId, meter] of this.meters) {
+      const u = this.peerUser.get(peerId);
+      if (u) levels.set(u, Math.max(levels.get(u) ?? 0, meter.level()));
+    }
+    if (this.realMic && this.micOn) {
+      if (!this.localMeter) this.localMeter = makeLevelMeter(new MediaStream([this.realMic]));
+      levels.set(this.selfUserId, this.localMeter.level());
+    }
+    const room = new Set(this.roomPeople().map((x) => x.userId));
+    const speaking = new Set<string>();
+    let loudest: string | null = null;
+    let max = 0.08;
+    for (const [u, l] of levels) {
+      if (!room.has(u)) continue;
+      const p = this.profile(u);
+      if (p && !p.mic) continue;
+      if (l > 0.06) speaking.add(u);
+      if (l > max) {
+        max = l;
+        loudest = u;
+      }
+    }
+    let changed = speaking.size !== this.speaking.size || [...speaking].some((u) => !this.speaking.has(u));
+    this.speaking = speaking;
+    const now = Date.now();
+    if (loudest && loudest !== this.activeSpeaker && now - this.speakerSince > 1500) {
+      this.activeSpeaker = loudest;
+      this.speakerSince = now;
+      changed = true;
+    }
+    // expire reactions
+    const before = this.reactions.length;
+    this.reactions = this.reactions.filter((r) => now - r.ts < 4500);
+    if (this.reactions.length !== before) changed = true;
+    // breakout timer (host closes rooms)
+    const b = this.breakouts;
+    if (this.canModerate && b.open && b.endsAt && now > b.endsAt + 60_000) void this.closeBreakouts();
+    if (changed) this.bump();
+  }
+
+  // ----- my controls -----
+  private refreshPreview() {
+    this.localPreview = new MediaStream(this.curVideo && this.camOn ? [this.curVideo] : []);
+  }
+
+  async setMic(on: boolean) {
+    if (on && !this.settings.allowUnmute && !this.canModerate) {
+      this.say("The host has turned off unmuting. Raise your hand to ask.");
+      return;
+    }
+    if (on && !this.realMic) {
+      try {
+        const t = await getMic(this.micDeviceId);
+        if (this.curAudio) await this.room.replaceTrack(this.curAudio, t);
+        this.curAudio = t;
+        this.realMic = t;
+      } catch {
+        this.say("Microphone not available. Check your browser's permission.");
+        return;
+      }
+    }
+    this.micOn = on;
+    if (this.realMic) this.realMic.enabled = on;
+    if (!on) this.localMeter = null;
+    await this.setProfile((p) => ({ ...p, mic: on }));
+    if (this.captionsOn) on ? this.recognitionStart() : this.recognition?.stop();
+    this.bump();
+  }
+
+  async setCam(on: boolean) {
+    if (!this.room || !this.curVideo || !this.placeholderVideo) return;
+    if (on) {
+      try {
+        const t = await getCamera(getSettings().lowBandwidth, this.camDeviceId);
+        await this.room.replaceTrack(this.curVideo, t);
+        if (this.curVideo !== this.placeholderVideo) this.curVideo.stop();
+        this.curVideo = t;
+        this.camOn = true;
+      } catch {
+        this.say("Camera not available. Check your browser's permission.");
+        return;
+      }
+    } else {
+      if (this.curVideo !== this.placeholderVideo) {
+        const old = this.curVideo;
+        await this.room.replaceTrack(old, this.placeholderVideo);
+        old.stop();
+        this.curVideo = this.placeholderVideo;
+      }
+      this.camOn = false;
+    }
+    this.refreshPreview();
+    await this.setProfile((p) => ({ ...p, cam: this.camOn }));
+    this.bump();
+  }
+
+  async switchDevice(kind: "mic" | "cam", deviceId: string) {
+    if (kind === "cam") {
+      this.camDeviceId = deviceId;
+      if (this.camOn) {
+        const t = await getCamera(getSettings().lowBandwidth, deviceId);
+        await this.room.replaceTrack(this.curVideo!, t);
+        this.curVideo!.stop();
+        this.curVideo = t;
+        this.refreshPreview();
+      }
+    } else {
+      this.micDeviceId = deviceId;
+      const t = await getMic(deviceId);
+      t.enabled = this.micOn;
+      await this.room.replaceTrack(this.curAudio!, t);
+      this.curAudio!.stop();
+      this.curAudio = t;
+      this.realMic = t;
+      this.localMeter = null;
+    }
+    this.bump();
+  }
+
+  async startScreenShare(withAudio = true) {
+    if (!this.settings.allowScreen && !this.canModerate) {
+      this.say("Only the host can share their screen right now.");
+      return;
+    }
+    if (!navigator.mediaDevices?.getDisplayMedia) {
+      this.say("Screen sharing isn't supported in this browser.");
+      return;
+    }
+    try {
+      const s = await navigator.mediaDevices.getDisplayMedia({
+        video: { frameRate: { ideal: 15, max: 30 } },
+        audio: withAudio,
+      });
+      s.getVideoTracks()[0]?.addEventListener("ended", () => void this.stopScreenShare());
+      this.screenStream = s;
+      await this.setProfile((p) => ({ ...p, screen: true }));
+      this.syncMedia();
+      this.bump();
+    } catch {
+      /* user cancelled */
+    }
+  }
+
+  async stopScreenShare() {
+    const s = this.screenStream;
+    if (!s) return;
+    this.screenStream = null;
+    const sent = this.sentTo.get(s);
+    if (sent?.size) this.room.removeStream(s, { target: [...sent] });
+    this.sentTo.delete(s);
+    s.getTracks().forEach((t) => t.stop());
+    await this.setProfile((p) => ({ ...p, screen: false }));
+    this.bump();
+  }
+
+  async rename(name: string) {
+    const n = name.trim().slice(0, 40);
+    if (n) await this.setProfile((p) => ({ ...p, name: n }));
+  }
+
+  async toggleHand() {
+    await this.setProfile((p) => ({ ...p, hand: p.hand ? 0 : Date.now() }));
+  }
+
+  async sendChat(text: string, to: string | null) {
+    const t = text.trim().slice(0, 2000);
+    if (!t) return;
+    if (!this.settings.allowChat && !this.canModerate) {
+      this.say("The host has turned off chat.");
+      return;
+    }
+    const m: ChatMsg = {
+      id: uid(),
+      from: this.selfUserId,
+      name: this.me?.name ?? "Me",
+      text: t,
+      ts: Date.now(),
+      to,
+      room: this.myRoom,
+    };
+    this.chat.push(m);
+    const targets = to
+      ? this.peerIdsOf(to)
+      : this.desiredTargets();
+    if (targets.length) await this.actions.chat.send(m, { target: targets });
+    this.bump();
+  }
+
+  /** Is this message meant for me to see? */
+  visibleChat(m: ChatMsg) {
+    if (m.to) return m.to === this.selfUserId || m.from === this.selfUserId;
+    return m.room === this.myRoom;
+  }
+
+  async react(emoji: string) {
+    const x: Reaction = { id: uid(), from: this.selfUserId, emoji, ts: Date.now() };
+    this.pushReaction(x);
+    const t = this.desiredTargets();
+    if (t.length) await this.actions.react.send(x, { target: t });
+  }
+  private pushReaction(x: Reaction) {
+    this.reactions.push(x);
+    this.bump();
+  }
+
+  // ----- captions (Web Speech API, each person transcribes their own voice) -----
+  startCaptions() {
+    if (!speechSupported()) {
+      this.say("Live captions need Chrome, Edge or Safari.");
+      return;
+    }
+    this.captionsOn = true;
+    if (this.micOn) this.recognitionStart();
+    this.bump();
+  }
+  stopCaptions() {
+    this.captionsOn = false;
+    this.recognition?.stop();
+    this.recognition = null;
+    this.bump();
+  }
+  private recognitionStart() {
+    const Ctor = (window as unknown as Record<string, new () => SR>).SpeechRecognition ??
+      (window as unknown as Record<string, new () => SR>).webkitSpeechRecognition;
+    if (!Ctor) return;
+    try {
+      this.recognition?.stop();
+    } catch {
+      /* ignore */
+    }
+    const rec = new Ctor();
+    rec.lang = getSettings().captionLang || "en-US";
+    rec.continuous = true;
+    rec.interimResults = true;
+    let lineId = uid();
+    let lastSent = 0;
+    rec.onresult = (e) => {
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        const r = e.results[i];
+        const text = r[0].transcript.trim();
+        if (!text) continue;
+        const c: Caption = {
+          id: lineId,
+          from: this.selfUserId,
+          name: this.me?.name ?? "Me",
+          text,
+          ts: Date.now(),
+          final: r.isFinal,
+        };
+        this.addCaption(c);
+        const now = Date.now();
+        if (r.isFinal || now - lastSent > 400) {
+          lastSent = now;
+          const t = this.desiredTargets();
+          if (t.length) void this.actions.caption.send(c, { target: t });
+        }
+        if (r.isFinal) lineId = uid();
+      }
+    };
+    rec.onend = () => {
+      if (this.captionsOn && this.micOn && this.recognition === rec) setTimeout(() => this.recognitionStart(), 300);
+    };
+    rec.onerror = (e) => {
+      if (e.error === "not-allowed") this.stopCaptions();
+    };
+    this.recognition = rec;
+    try {
+      rec.start();
+    } catch {
+      /* already started */
+    }
+  }
+  private addCaption(c: Caption) {
+    if (c.final) {
+      this.liveCaptions.delete(c.from);
+      const i = this.captions.findIndex((x) => x.id === c.id);
+      if (i >= 0) this.captions[i] = c;
+      else this.captions.push(c);
+      this.captions = this.captions.slice(-2000);
+    } else {
+      this.liveCaptions.set(c.from, c);
+    }
+    this.bump();
+  }
+
+  // ----- polls -----
+  async savePoll(p: Poll) {
+    await this.pollsState.set((all) => [...all.filter((x) => x.id !== p.id), p]);
+  }
+  async deletePoll(id: string) {
+    await this.pollsState.set((all) => all.filter((x) => x.id !== id));
+  }
+  async answerPoll(pollId: string, choice: number[]) {
+    await this.answersState.set((a) => ({ ...a, [pollId]: choice }));
+  }
+  myAnswer(pollId: string): number[] | undefined {
+    return this.answersState?.get()?.[pollId];
+  }
+  pollResults(p: Poll) {
+    const all = this.answersState?.getAll() ?? {};
+    const counts = p.options.map(() => 0);
+    const voters: { userId: string; name: string; choice: number[]; correct: boolean }[] = [];
+    for (const [userId, ans] of Object.entries(all)) {
+      const c = ans?.[p.id];
+      if (!c?.length) continue;
+      c.forEach((i) => i < counts.length && counts[i]++);
+      const correct =
+        p.quiz &&
+        c.length === p.correct.length &&
+        c.every((i) => p.correct.includes(i));
+      voters.push({ userId, name: this.profile(userId)?.name ?? "Someone", choice: c, correct });
+    }
+    return { counts, total: voters.length, voters };
+  }
+
+  // ----- Q&A -----
+  async ask(text: string, anon: boolean) {
+    const t = text.trim().slice(0, 500);
+    if (!t) return;
+    await this.questionsState.set((q) => [...q, { id: uid(), text: t, ts: Date.now(), anon }]);
+  }
+  questions() {
+    const all = this.questionsState?.getAll() ?? {};
+    const votes = this.votesState?.getAll() ?? {};
+    const meta = this.qaMeta;
+    const out: (Question & { key: string; from: string; name: string; votes: number; voted: boolean; meta: QaMeta[string] })[] = [];
+    for (const [from, qs] of Object.entries(all)) {
+      for (const q of qs ?? []) {
+        const key = `${from}:${q.id}`;
+        const m = meta[key] ?? {};
+        if (m.dismissed && !this.canModerate && from !== this.selfUserId) continue;
+        const v = Object.values(votes).filter((arr) => arr?.includes(key)).length;
+        out.push({
+          ...q,
+          key,
+          from,
+          name: q.anon ? "Anonymous" : (this.profile(from)?.name ?? "Someone"),
+          votes: v,
+          voted: !!votes[this.selfUserId]?.includes(key),
+          meta: m,
+        });
+      }
+    }
+    return out.sort((a, b) => b.votes - a.votes || a.ts - b.ts);
+  }
+  async vote(key: string) {
+    await this.votesState.set((v) => (v.includes(key) ? v.filter((x) => x !== key) : [...v, key]));
+  }
+  async setQa(key: string, patch: QaMeta[string]) {
+    await this.qaMetaState.set((m) => ({ ...m, [key]: { ...m[key], ...patch } }));
+  }
+  async answerPrivately(key: string, text: string) {
+    const from = key.split(":")[0];
+    const targets = this.peerIdsOf(from);
+    if (targets.length)
+      await this.actions.qaPrivate.send({ qkey: key, text, name: this.me?.name ?? "Host" }, { target: targets });
+    await this.setQa(key, { answered: true });
+  }
+
+  // ----- host controls -----
+  async updateSettings(patch: Partial<HostSettings>) {
+    await this.settingsState.set((s) => {
+      const base = this.settingsState.getMeta() ? s : { ...DEFAULT_SETTINGS, waitingRoom: this.linkWaitingRoom };
+      const next = { ...base, ...patch };
+      // Turning on waiting room / lock keeps everyone already inside admitted.
+      if ((patch.waitingRoom || patch.locked) && !(base.waitingRoom || base.locked)) {
+        next.admitted = [...new Set([...base.admitted, ...this.people().map((x) => x.userId)])];
+      }
+      return next;
+    });
+  }
+  async admit(userIds: string[]) {
+    await this.settingsState.set((s) => ({ ...s, admitted: [...new Set([...s.admitted, ...userIds])] }));
+  }
+  private sendCmd(c: Cmd) {
+    return this.actions.cmd.send(c);
+  }
+  async muteUser(userId: string) {
+    await this.sendCmd({ type: "mute", target: userId });
+  }
+  async askUnmute(userId: string) {
+    await this.sendCmd({ type: "askUnmute", target: userId });
+  }
+  async stopVideo(userId: string) {
+    await this.sendCmd({ type: "stopVideo", target: userId });
+  }
+  async stopShareOf(userId: string) {
+    await this.sendCmd({ type: "stopShare", target: userId });
+  }
+  async muteAll() {
+    await this.sendCmd({ type: "muteAll" });
+  }
+  async lowerHand(userId: string) {
+    await this.sendCmd({ type: "lowerHand", target: userId });
+  }
+  async lowerAllHands() {
+    await this.sendCmd({ type: "lowerHands" });
+  }
+  async remove(userId: string) {
+    await this.sendCmd({ type: "remove", target: userId });
+    await this.room.ban(userId, { reason: "Removed by host" });
+  }
+  async setCohost(userId: string, on: boolean) {
+    if (on) await this.room.grantRole(userId, "cohost");
+    else await this.room.revokeRole(userId, "cohost");
+    this.bump();
+  }
+  async spotlight(userId: string, add: boolean) {
+    await this.settingsState.set((s) => ({
+      ...s,
+      spotlight: add ? [...new Set([...s.spotlight, userId])].slice(-2) : s.spotlight.filter((u) => u !== userId),
+    }));
+  }
+  async suspendActivities() {
+    await this.updateSettings({ allowChat: false, allowScreen: false, allowUnmute: false, locked: true });
+    await this.sendCmd({ type: "suspend" });
+    this.say("Participant activities suspended. Meeting locked.");
+  }
+  async endForAll() {
+    await this.settingsState.set((s) => ({ ...s, ended: true }));
+    this.phase = "ended";
+    await this.leave(false);
+  }
+
+  private handleCmd(c: Cmd) {
+    const me = this.selfUserId;
+    const forMe = !("target" in c) || c.target === me;
+    if (!forMe) return;
+    if (this.canModerate && (c.type === "muteAll" || c.type === "suspend")) return; // hosts aren't muted
+    switch (c.type) {
+      case "mute":
+      case "muteAll":
+        if (this.micOn) void this.setMic(false);
+        this.say("The host muted you.");
+        break;
+      case "askUnmute":
+        this.say("The host is asking you to unmute.");
+        break;
+      case "stopVideo":
+        if (this.camOn) void this.setCam(false);
+        this.say("The host turned off your camera.");
+        break;
+      case "stopShare":
+        void this.stopScreenShare();
+        this.say("The host stopped your screen share.");
+        break;
+      case "lowerHand":
+      case "lowerHands":
+        if (this.me?.hand) void this.setProfile((p) => ({ ...p, hand: 0 }));
+        break;
+      case "remove":
+        this.phase = "removed";
+        void this.leave(false);
+        break;
+      case "suspend":
+        if (this.micOn) void this.setMic(false);
+        if (this.camOn) void this.setCam(false);
+        void this.stopScreenShare();
+        this.say("The host paused all participant activity.");
+        break;
+    }
+  }
+
+  // ----- breakout rooms -----
+  async openBreakouts(rooms: string[], assign: Record<string, number>, selfSelect: boolean, minutes: number) {
+    await this.breakoutState.set({
+      open: true,
+      rooms,
+      assign,
+      selfSelect,
+      endsAt: minutes > 0 ? Date.now() + minutes * 60_000 : 0,
+      broadcast: null,
+    });
+  }
+  async closeBreakouts() {
+    await this.breakoutState.set((b) => ({ ...b, open: false, endsAt: 0 }));
+  }
+  async broadcast(text: string) {
+    const t = text.trim();
+    if (t) await this.breakoutState.set((b) => ({ ...b, broadcast: { text: t, at: Date.now() } }));
+  }
+  async moveTo(userId: string, room: number) {
+    await this.breakoutState.set((b) => ({ ...b, assign: { ...b.assign, [userId]: room } }));
+  }
+  /** Participant picks a room (self-select) or the host hops between rooms. */
+  async goToRoom(room: number) {
+    await this.setProfile((p) => ({ ...p, room }));
+  }
+
+  // ----- leaving -----
+  async leave(setPhase = true) {
+    if (setPhase) this.phase = "left";
+    this.stopCaptions();
+    this.timers.forEach(clearInterval);
+    this.timers = [];
+    this.meters.forEach((m) => m.stop());
+    this.meters.clear();
+    this.screenStream?.getTracks().forEach((t) => t.stop());
+    this.rawStream?.getTracks().forEach((t) => t.stop());
+    this.curVideo?.stop();
+    this.curAudio?.stop();
+    this.realMic?.stop();
+    try {
+      await this.room?.leave();
+    } catch {
+      /* ignore */
+    }
+    this.bump();
+  }
+
+  /** Text record of the meeting, for AI and downloads. */
+  record(): string {
+    const lines: string[] = [];
+    const t = (ts: number) => new Date(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    lines.push(`Meeting: ${this.settings.title}`);
+    lines.push(`Participants: ${this.people().map((x) => x.p.name).join(", ")}`);
+    lines.push("", "## Transcript (live captions)");
+    if (!this.captions.length) lines.push("(no captions were recorded)");
+    for (const c of this.captions) lines.push(`[${t(c.ts)}] ${c.name}: ${c.text}`);
+    lines.push("", "## Chat");
+    const pub = this.chat.filter((m) => !m.to);
+    if (!pub.length) lines.push("(no chat)");
+    for (const m of pub) lines.push(`[${t(m.ts)}] ${m.name}: ${m.text}`);
+    const qs = this.questions();
+    if (qs.length) {
+      lines.push("", "## Q&A");
+      for (const q of qs)
+        lines.push(`- ${q.name}: ${q.text} (${q.votes} votes${q.meta.answered ? ", answered" : ""}${q.meta.answer ? `; answer: ${q.meta.answer}` : ""})`);
+    }
+    const ps = this.polls.filter((p) => p.status !== "draft");
+    if (ps.length) {
+      lines.push("", "## Polls");
+      for (const p of ps) {
+        const r = this.pollResults(p);
+        lines.push(`- ${p.question} (${r.total} answers): ${p.options.map((o, i) => `${o}: ${r.counts[i]}`).join("; ")}`);
+      }
+    }
+    return lines.join("\n");
+  }
+
+  ensureAudio() {
+    getAudioContext();
+  }
+}

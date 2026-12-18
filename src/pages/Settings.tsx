@@ -1,0 +1,128 @@
+import { useState } from "react";
+import { getProfile, getSettings, saveProfile, saveSettings, pickColor, turnServers } from "../lib/storage";
+import { askClaude, AiError } from "../lib/ai";
+import { Toggle } from "../meeting/ui/PeoplePanels";
+
+const LANGS = [
+  ["en-US", "English (US)"],
+  ["en-GB", "English (UK)"],
+  ["sw-KE", "Swahili"],
+  ["fr-FR", "French"],
+  ["es-ES", "Spanish"],
+  ["pt-BR", "Portuguese"],
+  ["ar-SA", "Arabic"],
+  ["de-DE", "German"],
+  ["hi-IN", "Hindi"],
+  ["zh-CN", "Chinese"],
+];
+
+export function SettingsPage() {
+  const [p, setP] = useState(getProfile());
+  const [s, setS] = useState(getSettings());
+  const [saved, setSaved] = useState(false);
+  const [test, setTest] = useState("");
+  const turnOk = !s.turnJson.trim() || turnServers(s.turnJson).length > 0;
+
+  const save = () => {
+    saveProfile({ ...p, color: pickColor(p.name || "x") });
+    saveSettings(s);
+    setSaved(true);
+    setTimeout(() => setSaved(false), 2000);
+  };
+
+  return (
+    <div className="page narrow">
+      <h1>Settings</h1>
+      <p className="muted">Saved in this browser only. Nothing here is sent to a Klauz server, because there isn't one.</p>
+
+      <section className="card stack">
+        <h2>Profile</h2>
+        <label>
+          Display name
+          <input value={p.name} onChange={(e) => setP({ ...p, name: e.target.value })} maxLength={40} />
+        </label>
+      </section>
+
+      <section className="card stack">
+        <h2>Audio & video</h2>
+        <Toggle label="Low-bandwidth mode (smaller video, good for mobile data)" on={s.lowBandwidth} onChange={() => setS({ ...s, lowBandwidth: !s.lowBandwidth })} />
+        <Toggle label="Mirror my video" on={s.mirrorSelf} onChange={() => setS({ ...s, mirrorSelf: !s.mirrorSelf })} />
+        <label>
+          Live caption language
+          <select value={s.captionLang} onChange={(e) => setS({ ...s, captionLang: e.target.value })}>
+            {LANGS.map(([v, l]) => (
+              <option key={v} value={v}>
+                {l}
+              </option>
+            ))}
+          </select>
+        </label>
+      </section>
+
+      <section className="card stack">
+        <h2>Klauz AI (Claude)</h2>
+        <p className="muted small">
+          Klauz AI uses your own Claude API key, from{" "}
+          <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener noreferrer">
+            console.anthropic.com
+          </a>
+          . Usage is billed to your Anthropic account. The key stays in this browser and goes only to Anthropic.
+        </p>
+        <label>
+          API key
+          <input type="password" value={s.anthropicKey} onChange={(e) => setS({ ...s, anthropicKey: e.target.value.trim() })} placeholder="sk-ant-…" autoComplete="off" />
+        </label>
+        <label>
+          Model
+          <input value={s.aiModel} onChange={(e) => setS({ ...s, aiModel: e.target.value.trim() })} />
+        </label>
+        <div className="row gap-s">
+          <button
+            className="btn sm"
+            disabled={!s.anthropicKey}
+            onClick={async () => {
+              saveSettings(s);
+              setTest("Testing…");
+              try {
+                await askClaude("Reply with exactly: OK", "Test", 10);
+                setTest("✅ Key works.");
+              } catch (e) {
+                setTest(`❌ ${e instanceof AiError ? e.message : "Failed."}`);
+              }
+            }}
+          >
+            Test key
+          </button>
+          <span className="small">{test}</span>
+        </div>
+      </section>
+
+      <section className="card stack">
+        <h2>Connection (TURN server)</h2>
+        <p className="muted small">
+          Most calls connect directly. On strict networks (some offices, schools and mobile carriers) people may not see or hear each
+          other. A TURN server relays the call to fix that. You can get free TURN credentials from{" "}
+          <a href="https://www.metered.ca/tools/openrelay/" target="_blank" rel="noopener noreferrer">
+            Open Relay (Metered)
+          </a>{" "}
+          and paste their "ICE servers" array here. Everyone in the call benefits when at least one side has it.
+        </p>
+        <textarea
+          rows={5}
+          className="mono"
+          value={s.turnJson}
+          onChange={(e) => setS({ ...s, turnJson: e.target.value })}
+          placeholder='[{"urls":"turn:global.relay.metered.ca:80","username":"…","credential":"…"}]'
+        />
+        {!turnOk && <p className="bad small">That doesn't look like a valid ICE servers array.</p>}
+      </section>
+
+      <div className="row gap-s">
+        <button className="btn primary big" onClick={save}>
+          Save settings
+        </button>
+        {saved && <span className="ok">Saved</span>}
+      </div>
+    </div>
+  );
+}

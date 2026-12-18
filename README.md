@@ -1,57 +1,81 @@
 # Klauz
 
-**A practical field guide to Zoom Workplace: every core feature, plus step-by-step setups for power users, educators, creators and small businesses.**
+**Free video meetings in your browser. No sign-up, no downloads, no servers.**
 
-Klauz collects what Zoom can do, and then shows exactly how to switch on the features most people never find: advanced screen sharing, studio audio, host security, breakout rooms, AI Companion, livestreaming, Make.com webhooks, dual-stream recording for video editing, and Zoom Scheduler booking pages.
+👉 **Live app: https://clousnamuyimba-collab.github.io/klauz/**
 
-> Menu names and plan requirements change often. If a step doesn't match what you see, check Zoom's own help center: <https://support.zoom.com>.
-
----
-
-## Contents
-
-| # | Guide | What's inside |
-|---|-------|---------------|
-| 1 | [Feature Overview](docs/01-feature-overview.md) | Every core Zoom Workplace feature, grouped by category |
-| 2 | [Power-User Tips](docs/02-power-user-tips.md) | Advanced screen sharing, studio audio, host moderation, breakouts, polls, AI, livestreaming |
-| 3 | [Make.com Webhooks](docs/03-make-webhooks.md) | Connect Zoom events to Make.com, including the 3-second URL validation |
-| 4 | [Dual-Stream Recording](docs/04-dual-stream-recording.md) | Separate facecam and screen tracks for CapCut or Premiere Pro |
-| 5 | [Zoom Scheduler](docs/05-zoom-scheduler.md) | Calendar sync, booking pages, intake questions, reminders, embedding |
-| — | [Sources](docs/SOURCES.md) | Reference links |
+Klauz is a Zoom-style meeting platform that runs entirely on GitHub Pages. Calls connect directly between the people in them (peer-to-peer WebRTC) and are encrypted end-to-end. There's no account system or meeting server to pay for, and Klauz keeps no recordings.
 
 ---
 
-## Quick start: pick your path
+## Features
 
-- **Teacher or trainer?** Start with breakout rooms, graded quizzes and moderated Q&A in [Power-User Tips](docs/02-power-user-tips.md#4-breakout-rooms--live-interactive-polls).
-- **Content creator?** Go to [Dual-Stream Recording](docs/04-dual-stream-recording.md), then livestreaming in [Power-User Tips](docs/02-power-user-tips.md#6-live-streaming--workflow-automation).
-- **Coach, consultant or freelancer?** Set up [Zoom Scheduler](docs/05-zoom-scheduler.md), then automate follow-ups with [Make.com Webhooks](docs/03-make-webhooks.md).
-- **Running large calls or webinars?** Read the security section of [Power-User Tips](docs/02-power-user-tips.md#3-granular-host-moderation--security).
+**Meetings**
+- Instant meetings and join-by-link, with a pre-join camera and mic check and device picker
+- Gallery and speaker view, active-speaker highlight, pin, spotlight for everyone, double-click for fullscreen
+- Screen sharing (window, tab or whole screen), with computer sound
+- Chat to everyone or privately, emoji reactions, raise hand
+- Live captions and a downloadable transcript (Chrome, Edge, Safari)
+- Record the whole meeting to your device (composed video plus everyone's audio)
+- Low-bandwidth mode for mobile data
+
+**Host controls** (cryptographically verified, so participants can't fake them)
+- Waiting room with admit / admit all, passcodes, lock meeting
+- Mute, mute all, ask to unmute, stop video, stop screen share, lower hands
+- Make co-hosts, remove participants (they're banned from rejoining)
+- Turn off chat, screen sharing or unmuting for participants
+- **Suspend participant activities** emergency button
+- End the meeting for everyone
+
+**Engagement**
+- Polls (single or multiple choice, anonymous) and graded quizzes, with shared results
+- Moderated Q&A: upvotes, answer live or in writing, send answers privately, dismiss
+- Breakout rooms: automatic, manual or self-select, timers, broadcast to all rooms, move people
+
+**Klauz AI** (powered by Claude, with your own API key)
+- In-meeting, private to you: *Catch me up*, *Action items*, *Was I mentioned?*, or any question
+- After the meeting: a structured summary with decisions, action items and open questions
+
+**Scheduling**
+- Schedule meetings with passcodes and waiting rooms, calendar invites (.ics) with reminders, Google Calendar, WhatsApp and email invitations
+- **Booking pages**: share one link, guests pick a time in their own time zone, answer your questions and send the booking to you on WhatsApp or email. Each booking gets its own meeting with you as host.
+
+**Help center** with a Klauz guide plus Zoom power-user guides ([docs/](docs/)).
 
 ---
 
-## Plan requirements at a glance
+## How it works
 
-| Feature | Free (Basic) | Paid (Pro / Business / Enterprise) |
-|---------|:---:|:---:|
-| Local recording (MP4/M4A) | ✅ | ✅ |
-| Cloud recording and transcripts | — | ✅ |
-| Separate speaker / screen cloud tracks | — | ✅ |
-| AI Companion | Limited / varies | ✅ |
-| Webinars and Events | — | Add-on license |
+| Piece | How Klauz does it without a server |
+|---|---|
+| Finding each other | [Trystero](https://github.com/dmotz/trystero) uses public Nostr relays only to introduce browsers; the handshake is encrypted with the meeting passcode |
+| Video, audio, data | Direct WebRTC connections between participants (mesh) |
+| Who's the host | The meeting ID ends with the host's public-key fingerprint; host actions are signed and checked by everyone |
+| Accounts | None. Your name, settings and meetings are saved in your browser |
+| Reminders | Built into the calendar invite |
+| AI | Your browser calls the Claude API directly with your own key |
 
-*Availability varies by region and account type; confirm in your Zoom account settings.*
+**Limits to know:** a mesh call suits about 6 people on video (more with cameras off). You're the host of meetings created from the same browser. On very strict networks, add a TURN server in **Settings** (e.g. free [Open Relay](https://www.metered.ca/tools/openrelay/) credentials).
 
 ---
 
-## Contributing
+## Develop
 
-Found a menu that moved or a step that changed? Open an issue or pull request with the updated click path and the Zoom app version you tested on.
+```bash
+npm install
+npm run dev      # http://localhost:5173/klauz/
+npm test         # unit tests (calendar, booking time zones, links)
+npm run build    # static site in dist/
+```
+
+Pushing to `main` builds and deploys to GitHub Pages via `.github/workflows/pages.yml`. In the repo, go to **Settings → Pages → Source: GitHub Actions** once.
+
+Tech: React 19, TypeScript, Vite, Trystero, marked. No backend.
 
 ## Disclaimer
 
-Klauz is an independent, unofficial guide. It is not affiliated with, endorsed by, or sponsored by Zoom Communications, Inc. "Zoom" is a trademark of its owner.
+Klauz is an independent project. It isn't affiliated with Zoom Communications, Inc. "Zoom" is a trademark of its owner; the guides in `docs/` describe Zoom's features.
 
 ## License
 
-Text is released under the [Creative Commons Attribution 4.0 License](LICENSE).
+Code: MIT. Guide text in `docs/`: CC BY 4.0 (see [LICENSE](LICENSE)).

@@ -3,3 +3,6 @@ Thumbs.db
 *.env
 .env*
 secrets*
+node_modules
+dist
+*.tsbuildinfo
