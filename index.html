@@ -3,12 +3,44 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#0f172a" />
-    <meta name="description" content="Klauz: free video meetings in your browser. No sign-up, no downloads." />
+    <meta name="theme-color" content="#4f46e5" />
+    <title>KlauzMeet · Free video meetings in your browser</title>
+    <meta name="description" content="KlauzMeet is a free video meeting app that runs in your browser. No sign-up, no download. Screen sharing, chat, polls, Q&A, breakout rooms, recording, captions and AI notes." />
+    <meta name="keywords" content="KlauzMeet, Klauz Meet, Klauz, free video meetings, video call, online meeting, Zoom alternative, browser video chat" />
+    <meta name="application-name" content="KlauzMeet" />
+    <meta name="apple-mobile-web-app-title" content="KlauzMeet" />
+    <link rel="canonical" href="https://clousnamuyimba-collab.github.io/klauz/" />
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
-    <title>Klauz · Video meetings</title>
+    <link rel="manifest" href="./manifest.webmanifest" />
+
+    <!-- Link previews (WhatsApp, Facebook, X, LinkedIn) -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="KlauzMeet" />
+    <meta property="og:title" content="KlauzMeet · Free video meetings in your browser" />
+    <meta property="og:description" content="Join or start a meeting in seconds. No sign-up, no download." />
+    <meta property="og:url" content="https://clousnamuyimba-collab.github.io/klauz/" />
+    <meta property="og:image" content="https://clousnamuyimba-collab.github.io/klauz/og-image.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "KlauzMeet",
+        "alternateName": ["Klauz Meet", "Klauz"],
+        "url": "https://clousnamuyimba-collab.github.io/klauz/",
+        "applicationCategory": "CommunicationApplication",
+        "operatingSystem": "Any (web browser)",
+        "description": "Free peer-to-peer video meetings in your browser with screen sharing, chat, polls, Q&A, breakout rooms, recording, captions and AI notes.",
+        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+      }
+    </script>
   </head>
   <body>
+    <noscript>
+      <h1>KlauzMeet: free video meetings in your browser</h1>
+      <p>KlauzMeet needs JavaScript turned on to run.</p>
+    </noscript>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

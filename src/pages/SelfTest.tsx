@@ -69,7 +69,7 @@ export function SelfTest() {
   return (
     <div className="page narrow">
       <h1>Connection test</h1>
-      <p className="muted">Checks whether this browser and network can run Klauz calls. It takes about 10 seconds.</p>
+      <p className="muted">Checks whether this browser and network can run KlauzMeet calls. It takes about 10 seconds.</p>
       <div className="card stack">
         {lines.length === 0 && <p className="muted">Running…</p>}
         {lines.map((l, i) => (

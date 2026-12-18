@@ -6,7 +6,7 @@ const bySlug = Object.fromEntries(
   Object.entries(docs).map(([path, text]) => [path.split("/").pop()!.replace(/\.md$/, ""), text]),
 );
 
-const KLAUZ_GUIDE = `# Using Klauz
+const KLAUZ_GUIDE = `# Using KlauzMeet
 
 ## Start or join
 - **New meeting** starts a call right away. Share the invite link from **Invite & meeting info**.
@@ -24,7 +24,7 @@ const KLAUZ_GUIDE = `# Using Klauz
 | Polls | Hosts create polls and graded quizzes; everyone answers live |
 | Q&A | Ask questions, upvote, see answers. Hosts answer live or in writing |
 | Rooms | Hosts open breakout rooms (automatic, manual or self-select) with a timer |
-| More | Klauz AI, captions & transcript, recording, invite info, security |
+| More | KlauzMeet AI, captions & transcript, recording, invite info, security |
 
 Double-click any video to make it fill the screen. Use the 📌 pin to keep someone large just for you.
 
@@ -37,15 +37,15 @@ Double-click any video to make it fill the screen. Use the 📌 pin to keep some
 
 ## Captions, AI and recording
 - **Captions**: each person's browser transcribes their own voice (Chrome, Edge or Safari). Hosts can turn captions on for everyone.
-- **Klauz AI** uses your own Claude API key (add it in **Settings**). Ask "Catch me up", list action items, or get a summary after the call.
-- **Record** saves the meeting as a video file on your device. Tell people you're recording (Klauz posts a notice in chat for you).
+- **KlauzMeet AI** uses your own Claude API key (add it in **Settings**). Ask "Catch me up", list action items, or get a summary after the call.
+- **Record** saves the meeting as a video file on your device. Tell people you're recording (KlauzMeet posts a notice in chat for you).
 
 ## Scheduling & booking
 - **Schedule** creates a meeting link with a passcode, a calendar invite (.ics) with reminders, and ready-to-send WhatsApp and email invitations.
 - **Booking page** gives you one link where people pick a time that suits your availability. Each booking gets its own meeting with you as host.
 
 ## Good to know
-- Calls go **directly between browsers**, encrypted end-to-end. Klauz has no servers and keeps no recordings.
+- Calls go **directly between browsers**, encrypted end-to-end. KlauzMeet has no servers and keeps no recordings.
 - Best for up to about **6 people with video** (more with cameras off). Turn on **Low-bandwidth mode** in Settings on mobile data.
 - If people can't see or hear each other on a strict network, add a free **TURN server** in Settings.
 `;
@@ -81,7 +81,7 @@ export function HelpPage({ slug }: { slug?: string }) {
     <div className="page help">
       <nav className="help-nav">
         <a href="#/help" className={!slug ? "on" : ""}>
-          Using Klauz
+          Using KlauzMeet
         </a>
         <div className="muted small help-sep">Zoom guides</div>
         {Object.keys(bySlug)

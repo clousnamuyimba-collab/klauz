@@ -38,20 +38,20 @@ export function AiPanel({ m, onClose, onOpenSettings }: { m: Meeting; onClose: (
   };
 
   return (
-    <Panel title="Klauz AI" onClose={onClose}>
+    <Panel title="KlauzMeet AI" onClose={onClose}>
       <p className="muted small">
         Private to you. Answers come from this meeting's captions, chat, Q&A and polls, using your own Claude API key.
       </p>
       {!hasKey && (
         <section className="card warn">
-          <p>Add your Claude API key to use Klauz AI.</p>
+          <p>Add your Claude API key to use KlauzMeet AI.</p>
           <button className="btn sm primary" onClick={onOpenSettings}>
             Open settings
           </button>
         </section>
       )}
       {!m.captionsOn && !m.settings.captionsForAll && (
-        <p className="muted small">Tip: turn on live captions so Klauz AI can follow what's said out loud.</p>
+        <p className="muted small">Tip: turn on live captions so KlauzMeet AI can follow what's said out loud.</p>
       )}
       <div className="row gap-s wrap">
         <button className="btn sm" disabled={busy || !hasKey} onClick={() => ask("Catch me up: what has happened so far? Keep it short.", "Catch me up")}>
@@ -115,7 +115,7 @@ export function CaptionsPanel({ m, onClose }: { m: Meeting; onClose: () => void 
           disabled={!m.captions.length}
           onClick={() =>
             downloadText(
-              `klauz-transcript-${new Date().toISOString().slice(0, 10)}.txt`,
+              `klauzmeet-transcript-${new Date().toISOString().slice(0, 10)}.txt`,
               m.captions.map((c) => `[${fmtTime(c.ts)}] ${c.name}: ${c.text}`).join("\n"),
             )
           }

@@ -45,11 +45,11 @@ export function buildIcs(e: InviteInput, now = new Date()): string {
   const lines = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
-    "PRODID:-//Klauz//Meetings//EN",
+    "PRODID:-//KlauzMeet//Meetings//EN",
     "CALSCALE:GREGORIAN",
     "METHOD:PUBLISH",
     "BEGIN:VEVENT",
-    `UID:${e.uid}@klauz`,
+    `UID:${e.uid}@klauzmeet`,
     `DTSTAMP:${icsDate(now)}`,
     `DTSTART:${icsDate(e.start)}`,
     `DTEND:${icsDate(end)}`,
@@ -105,7 +105,7 @@ export function inviteText(title: string, start: Date | null, url: string, prett
       ` (${Intl.DateTimeFormat().resolvedOptions().timeZone})`
     : "Now";
   return [
-    `You're invited to a Klauz meeting.`,
+    `You're invited to a KlauzMeet meeting.`,
     ``,
     `Topic: ${title}`,
     `Time: ${when}`,

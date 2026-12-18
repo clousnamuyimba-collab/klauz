@@ -86,7 +86,7 @@ export function App() {
       <header className="nav">
         <a href="#/" className="brand">
           <img src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" width={28} height={28} />
-          Klauz
+          KlauzMeet
         </a>
         {!guest && (
           <nav>
@@ -107,7 +107,7 @@ export function App() {
       </header>
       <main>{page}</main>
       <footer className="foot muted small">
-        Klauz · free, peer-to-peer video meetings · no accounts, no servers ·{" "}
+        KlauzMeet · free, peer-to-peer video meetings · no accounts, no servers ·{" "}
         <a href="https://github.com/clousnamuyimba-collab/klauz" target="_blank" rel="noopener noreferrer">
           Source
         </a>

@@ -1,10 +1,10 @@
-# Klauz
+# KlauzMeet
 
 **Free video meetings in your browser. No sign-up, no downloads, no servers.**
 
 👉 **Live app: https://clousnamuyimba-collab.github.io/klauz/**
 
-Klauz is a Zoom-style meeting platform that runs entirely on GitHub Pages. Calls connect directly between the people in them (peer-to-peer WebRTC) and are encrypted end-to-end. There's no account system or meeting server to pay for, and Klauz keeps no recordings.
+KlauzMeet (formerly Klauz) is a Zoom-style meeting platform that runs entirely on GitHub Pages. Calls connect directly between the people in them (peer-to-peer WebRTC) and are encrypted end-to-end. There's no account system or meeting server to pay for, and KlauzMeet keeps no recordings.
 
 ---
 
@@ -32,7 +32,7 @@ Klauz is a Zoom-style meeting platform that runs entirely on GitHub Pages. Calls
 - Moderated Q&A: upvotes, answer live or in writing, send answers privately, dismiss
 - Breakout rooms: automatic, manual or self-select, timers, broadcast to all rooms, move people
 
-**Klauz AI** (powered by Claude, with your own API key)
+**KlauzMeet AI** (powered by Claude, with your own API key)
 - In-meeting, private to you: *Catch me up*, *Action items*, *Was I mentioned?*, or any question
 - After the meeting: a structured summary with decisions, action items and open questions
 
@@ -40,13 +40,13 @@ Klauz is a Zoom-style meeting platform that runs entirely on GitHub Pages. Calls
 - Schedule meetings with passcodes and waiting rooms, calendar invites (.ics) with reminders, Google Calendar, WhatsApp and email invitations
 - **Booking pages**: share one link, guests pick a time in their own time zone, answer your questions and send the booking to you on WhatsApp or email. Each booking gets its own meeting with you as host.
 
-**Help center** with a Klauz guide plus Zoom power-user guides ([docs/](docs/)).
+**Help center** with a KlauzMeet guide plus Zoom power-user guides ([docs/](docs/)).
 
 ---
 
 ## How it works
 
-| Piece | How Klauz does it without a server |
+| Piece | How KlauzMeet does it without a server |
 |---|---|
 | Finding each other | [Trystero](https://github.com/dmotz/trystero) uses public Nostr relays only to introduce browsers; the handshake is encrypted with the meeting passcode |
 | Video, audio, data | Direct WebRTC connections between participants (mesh) |
@@ -78,7 +78,7 @@ Tech: React 19, TypeScript, Vite, Trystero, marked. No backend.
 
 ## Disclaimer
 
-Klauz is an independent project. It isn't affiliated with Zoom Communications, Inc. "Zoom" is a trademark of its owner; the guides in `docs/` describe Zoom's features.
+KlauzMeet is an independent project. It isn't affiliated with Zoom Communications, Inc. "Zoom" is a trademark of its owner; the guides in `docs/` describe Zoom's features.
 
 ## License
 

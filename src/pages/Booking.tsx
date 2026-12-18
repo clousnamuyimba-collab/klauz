@@ -90,7 +90,7 @@ export function BookingSetup() {
           </select>
         </label>
         <h2>Where should bookings be sent?</h2>
-        <p className="muted small">Klauz has no server, so the guest sends you their booking with one tap. Add at least one.</p>
+        <p className="muted small">KlauzMeet has no server, so the guest sends you their booking with one tap. Add at least one.</p>
         <div className="row gap wrap">
           <label className="grow">
             Email
@@ -265,7 +265,7 @@ export function BookPage({ encoded }: { encoded: string }) {
       <div className="book-head">
         <h1>{c.title}</h1>
         <p className="muted">
-          with {c.hostName} · {c.durationMin} min · Klauz video call
+          with {c.hostName} · {c.durationMin} min · KlauzMeet video call
         </p>
       </div>
       {!slots.length && <p className="card">No times are available right now. Please check back later.</p>}
@@ -371,7 +371,7 @@ function Booked({ c, roomId, start, name, email, answers }: { c: BookingConfig; 
         </div>
         {sent && <p className="ok">Thanks! Now add it to your calendar:</p>}
         <div className="row gap-s wrap">
-          <button className="btn" onClick={() => downloadText("klauz-booking.ics", buildIcs(inv), "text/calendar")}>
+          <button className="btn" onClick={() => downloadText("klauzmeet-booking.ics", buildIcs(inv), "text/calendar")}>
             <Icon name="calendar" size={16} /> Download calendar invite
           </button>
           <a className="btn" href={googleCalendarUrl(inv)} target="_blank" rel="noopener noreferrer">

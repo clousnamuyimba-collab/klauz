@@ -285,7 +285,7 @@ function InMeeting({ m, onEnd }: { m: Meeting; onEnd: () => void }) {
     if (rec) {
       const { blob, ext } = await rec.stop();
       setRec(null);
-      downloadBlob(`klauz-recording-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-")}.${ext}`, blob);
+      downloadBlob(`klauzmeet-recording-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-")}.${ext}`, blob);
       setToast("Recording saved to your device.");
       void m.sendChat("⏹ Recording stopped.", null);
       return;
@@ -429,7 +429,7 @@ function InMeeting({ m, onEnd }: { m: Meeting; onEnd: () => void }) {
             {moreOpen && (
               <div className="menu up" onClick={() => setMoreOpen(false)}>
                 <button onClick={() => togglePanel("ai")}>
-                  <Icon name="ai" size={16} /> Klauz AI
+                  <Icon name="ai" size={16} /> KlauzMeet AI
                 </button>
                 <button onClick={() => togglePanel("captions")}>
                   <Icon name="cc" size={16} /> Captions & transcript
@@ -474,7 +474,7 @@ function InMeeting({ m, onEnd }: { m: Meeting; onEnd: () => void }) {
   async function finishRecording() {
     if (rec) {
       const { blob, ext } = await rec.stop();
-      downloadBlob(`klauz-recording.${ext}`, blob);
+      downloadBlob(`klauzmeet-recording.${ext}`, blob);
     }
   }
   async function leaveNow() {
@@ -572,7 +572,7 @@ function InfoPanel({ m, link, onClose }: { m: Meeting; link: string; onClose: ()
         </div>
         <Diagnostics m={m} />
         <p className="muted small">
-          Klauz meetings run directly between browsers, so they work best with up to about 6 people on video (more with cameras off).
+          KlauzMeet meetings run directly between browsers, so they work best with up to about 6 people on video (more with cameras off).
         </p>
       </div>
     </aside>
@@ -672,11 +672,11 @@ function AfterMeeting({ m, onRejoin }: { m: Meeting; onRejoin: () => void }) {
         <section className="card left" style={{ maxWidth: 720, width: "100%" }}>
           <h2>Meeting notes</h2>
           <div className="row gap-s wrap">
-            <button className="btn" onClick={() => downloadText(`klauz-notes-${new Date().toISOString().slice(0, 10)}.md`, record)}>
+            <button className="btn" onClick={() => downloadText(`klauzmeet-notes-${new Date().toISOString().slice(0, 10)}.md`, record)}>
               <Icon name="download" size={16} /> Download transcript & chat
             </button>
             <button className="btn primary" onClick={summarize} disabled={busy}>
-              <Icon name="ai" size={16} /> {busy ? "Summarizing…" : "Summarize with Klauz AI"}
+              <Icon name="ai" size={16} /> {busy ? "Summarizing…" : "Summarize with KlauzMeet AI"}
             </button>
           </div>
           {err && (
@@ -687,7 +687,7 @@ function AfterMeeting({ m, onRejoin }: { m: Meeting; onRejoin: () => void }) {
           {summary && (
             <>
               <Markdown text={summary} />
-              <button className="btn sm" onClick={() => downloadText("klauz-summary.md", `# ${title}\n\n${summary}`)}>
+              <button className="btn sm" onClick={() => downloadText("klauzmeet-summary.md", `# ${title}\n\n${summary}`)}>
                 Download summary
               </button>
             </>

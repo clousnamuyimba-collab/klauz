@@ -1,4 +1,4 @@
-// Klauz AI: calls Claude straight from the browser with the user's own key.
+// KlauzMeet AI: calls Claude straight from the browser with the user's own key.
 // The key never leaves this device except in the request to Anthropic.
 
 import { getSettings } from "./storage";
@@ -7,7 +7,7 @@ export class AiError extends Error {}
 
 export async function askClaude(system: string, prompt: string, maxTokens = 1200): Promise<string> {
   const { anthropicKey, aiModel } = getSettings();
-  if (!anthropicKey) throw new AiError("Add your Claude API key in Settings to use Klauz AI.");
+  if (!anthropicKey) throw new AiError("Add your Claude API key in Settings to use KlauzMeet AI.");
   let res: Response;
   try {
     res = await fetch("https://api.anthropic.com/v1/messages", {
@@ -42,7 +42,7 @@ export async function askClaude(system: string, prompt: string, maxTokens = 1200
   return text || "(No answer returned.)";
 }
 
-export const MEETING_SYSTEM = `You are Klauz AI, a meeting assistant inside the Klauz video meeting app.
+export const MEETING_SYSTEM = `You are KlauzMeet AI, a meeting assistant inside the KlauzMeet video meeting app.
 You receive a meeting record: live-caption transcript, chat, Q&A and poll results.
 Answer only from that record. If the record doesn't contain the answer, say so plainly.
 Be concise and use short Markdown lists where they help. Never invent names, numbers or decisions.`;

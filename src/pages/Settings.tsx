@@ -33,7 +33,7 @@ export function SettingsPage() {
   return (
     <div className="page narrow">
       <h1>Settings</h1>
-      <p className="muted">Saved in this browser only. Nothing here is sent to a Klauz server, because there isn't one.</p>
+      <p className="muted">Saved in this browser only. Nothing here is sent to a KlauzMeet server, because there isn't one.</p>
 
       <section className="card stack">
         <h2>Profile</h2>
@@ -60,9 +60,9 @@ export function SettingsPage() {
       </section>
 
       <section className="card stack">
-        <h2>Klauz AI (Claude)</h2>
+        <h2>KlauzMeet AI (Claude)</h2>
         <p className="muted small">
-          Klauz AI uses your own Claude API key, from{" "}
+          KlauzMeet AI uses your own Claude API key, from{" "}
           <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener noreferrer">
             console.anthropic.com
           </a>

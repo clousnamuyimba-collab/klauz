@@ -38,10 +38,12 @@ export function Home() {
       <section className="hero">
         <div>
           <h1>
-            Video meetings, <span className="grad">right in your browser.</span>
+            <span className="grad">KlauzMeet</span>
+            <br />
+            Video meetings, right in your browser.
           </h1>
           <p className="lead">
-            Klauz is free. There's no sign-up and nothing to download. Calls go straight between the people in them,
+            KlauzMeet is free. There's no sign-up and nothing to download. Calls go straight between the people in them,
             with screen sharing, chat, polls, Q&A, breakout rooms, recording and AI notes built in.
           </p>
         </div>
@@ -118,7 +120,7 @@ export function Home() {
           ["qa", "Moderated Q&A", "Upvotes, answer live or in writing, private answers."],
           ["rooms", "Breakout rooms", "Auto, manual or self-select, with timers and broadcast."],
           ["cc", "Live captions", "Shared, searchable transcript you can download."],
-          ["ai", "Klauz AI", "Catch me up, action items and summaries, powered by Claude."],
+          ["ai", "KlauzMeet AI", "Catch me up, action items and summaries, powered by Claude."],
           ["record", "Recording", "Save the whole meeting to your device."],
         ].map(([ic, t, d]) => (
           <div key={t} className="feature">

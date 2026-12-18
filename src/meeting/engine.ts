@@ -1,4 +1,4 @@
-// The Klauz meeting engine.
+// The KlauzMeet meeting engine.
 //
 // Everyone in a meeting connects directly to everyone else (WebRTC mesh).
 // Trystero finds peers through public relays, encrypts the handshake with the
@@ -113,7 +113,7 @@ export type JoinOptions = {
 };
 
 const DEFAULT_SETTINGS: HostSettings = {
-  title: "Klauz meeting",
+  title: "KlauzMeet meeting",
   waitingRoom: false,
   locked: false,
   admitted: [],

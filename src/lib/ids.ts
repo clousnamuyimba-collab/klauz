@@ -1,6 +1,6 @@
 // Meeting IDs and links.
 //
-// A Klauz room id looks like  "k7m2qx9a4d~<hostUserId>".
+// A KlauzMeet room id looks like  "k7m2qx9a4d~<hostUserId>".
 // The part after "~" is the host's public-key fingerprint, so every guest can
 // verify who the real host is without any server (Trystero's roles plugin).
 
@@ -39,7 +39,7 @@ export function joinLink(roomId: string, passcode?: string, relays: string[] = [
 }
 
 /**
- * Accepts a full Klauz link, "#/j/…" fragment, or a raw room id.
+ * Accepts a full KlauzMeet link, "#/j/…" fragment, or a raw room id.
  * Returns null when nothing usable is found.
  */
 export function parseJoinInput(input: string): { roomId: string; passcode: string; relays?: string } | null {

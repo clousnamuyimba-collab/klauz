@@ -48,7 +48,7 @@ export function SchedulePage() {
     e.preventDefault();
     const m: ScheduledMeeting = {
       id: await newRoomId(),
-      title: title.trim() || "Klauz meeting",
+      title: title.trim() || "KlauzMeet meeting",
       start: new Date(when).toISOString(),
       durationMin: dur,
       passcode: usePass ? randomCode(6) : "",

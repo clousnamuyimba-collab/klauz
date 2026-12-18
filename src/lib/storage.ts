@@ -1,4 +1,4 @@
-// Everything Klauz remembers lives in this browser's localStorage.
+// Everything KlauzMeet remembers lives in this browser's localStorage.
 // There is no server: profiles, settings and meeting lists stay on this device.
 
 export type Profile = { name: string; color: string };
