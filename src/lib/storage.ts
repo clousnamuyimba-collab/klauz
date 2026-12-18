@@ -10,6 +10,7 @@ export type Settings = {
   captionLang: string;
   lowBandwidth: boolean;
   mirrorSelf: boolean;
+  relays: string; // optional custom signaling relays (wss://…), one per line
 };
 
 export type ScheduledMeeting = {
@@ -73,6 +74,7 @@ export const DEFAULT_SETTINGS: Settings = {
   captionLang: "en-US",
   lowBandwidth: false,
   mirrorSelf: true,
+  relays: "",
 };
 export const getSettings = (): Settings => read<Settings>(K.settings, DEFAULT_SETTINGS);
 export const saveSettings = (s: Settings) => write(K.settings, s);
@@ -116,3 +118,13 @@ export function turnServers(raw = getSettings().turnJson): RTCIceServer[] {
     return [];
   }
 }
+
+/** Parse a list of relay URLs (comma, space or newline separated). Only ws:// and wss:// are kept. */
+export function parseRelays(raw: string): string[] {
+  return raw
+    .split(/[\s,]+/)
+    .map((x) => x.trim())
+    .filter((x) => /^wss?:\/\/[^\s]+$/.test(x))
+    .slice(0, 8);
+}
+export const customRelays = () => parseRelays(getSettings().relays);

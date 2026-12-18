@@ -115,6 +115,20 @@ export function SettingsPage() {
           placeholder='[{"urls":"turn:global.relay.metered.ca:80","username":"…","credential":"…"}]'
         />
         {!turnOk && <p className="bad small">That doesn't look like a valid ICE servers array.</p>}
+        <label>
+          Custom relays (advanced, optional)
+          <textarea
+            rows={2}
+            className="mono"
+            value={s.relays}
+            onChange={(e) => setS({ ...s, relays: e.target.value })}
+            placeholder="wss://relay.example.com"
+          />
+        </label>
+        <p className="muted small">
+          Relays only introduce browsers to each other; calls still go directly between people. Leave empty to use the public
+          relays. If you set your own, they're added to your invite links so guests use them too.
+        </p>
         <a href="#/selftest" className="small">
           Run a connection test →
         </a>

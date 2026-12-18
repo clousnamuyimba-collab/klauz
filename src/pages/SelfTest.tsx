@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { joinRoom } from "trystero";
+import { getRelaySockets, joinRoom } from "trystero";
 import { APP_ID } from "../meeting/engine";
-import { turnServers } from "../lib/storage";
+import { customRelays, turnServers } from "../lib/storage";
 import { randomCode } from "../lib/ids";
 
 // Connection self-test: checks WebRTC support, which network routes the
@@ -47,32 +47,19 @@ export function SelfTest() {
         add({ ok: false, text: `Couldn't gather network routes: ${e instanceof Error ? e.message : e}` });
       }
 
-      // Loopback through the relays: two peers in this tab
-      const id = "selftest-" + randomCode(8);
-      const cfg = { appId: APP_ID, identity: "none" as const, ...(turnServers().length ? { turnConfig: turnServers() as never } : {}) };
-      const a = joinRoom(cfg, id);
-      const b = joinRoom(cfg, id);
-      const errs: string[] = [];
-      a.onError((e) => errs.push(`A ${e.code}`));
-      b.onError((e) => errs.push(`B ${e.code}`));
-      const t0 = Date.now();
-      const joined = await new Promise<boolean>((resolve) => {
-        const timer = setTimeout(() => resolve(false), 30000);
-        a.onPeerJoin(() => {
-          clearTimeout(timer);
-          resolve(true);
-        });
-      });
-      if (cancelled) return;
-      add({
-        ok: joined,
-        text: joined
-          ? `Two test peers met through the relays and connected in ${((Date.now() - t0) / 1000).toFixed(1)}s.`
-          : `Test peers did not connect within 30s.${errs.length ? " Errors: " + errs.join(", ") : ""}`,
-      });
-      await a.leave();
-      await b.leave();
-      add({ ok: null, text: "Done." });
+      // Relay reachability
+      try {
+        const relays = customRelays();
+        const room = joinRoom({ appId: APP_ID, identity: "none", ...(relays.length ? { relayConfig: { urls: relays } } : {}) }, "selftest-" + randomCode(8));
+        await new Promise((r) => setTimeout(r, 6000));
+        const socks = Object.values(getRelaySockets());
+        const open = socks.filter((w) => w.readyState === WebSocket.OPEN).length;
+        add({ ok: open > 0, text: `${open} of ${socks.length} signaling relays reachable.` });
+        await room.leave();
+      } catch (e) {
+        add({ ok: false, text: `Relay check failed: ${e instanceof Error ? e.message : e}` });
+      }
+      if (!cancelled) add({ ok: null, text: "Done." });
     })();
     return () => {
       cancelled = true;
@@ -82,7 +69,7 @@ export function SelfTest() {
   return (
     <div className="page narrow">
       <h1>Connection test</h1>
-      <p className="muted">Checks whether this browser and network can run Klauz calls. It takes about 40 seconds.</p>
+      <p className="muted">Checks whether this browser and network can run Klauz calls. It takes about 10 seconds.</p>
       <div className="card stack">
         {lines.length === 0 && <p className="muted">Running…</p>}
         {lines.map((l, i) => (

@@ -10,7 +10,7 @@ import {
 } from "../lib/booking";
 import { appBaseUrl, joinLink, prettyId, randomCode, roomIdFor } from "../lib/ids";
 import { buildIcs, downloadText, googleCalendarUrl, inviteText } from "../lib/ics";
-import { getProfile } from "../lib/storage";
+import { customRelays, getProfile } from "../lib/storage";
 import { getMyUserId } from "../meeting/identity";
 import { Icon, copy } from "../meeting/ui/common";
 
@@ -49,6 +49,7 @@ export function BookingSetup() {
         questions: [{ label: "What would you like to discuss?", required: true }],
         ...(saved ?? {}),
         hostUserId: uid, // always this browser's host key
+        relays: customRelays(),
       });
     });
   }, []);
@@ -335,7 +336,7 @@ export function BookPage({ encoded }: { encoded: string }) {
 }
 
 function Booked({ c, roomId, start, name, email, answers }: { c: BookingConfig; roomId: string; start: number; name: string; email: string; answers: string[] }) {
-  const url = joinLink(roomId);
+  const url = joinLink(roomId, undefined, c.relays ?? []);
   const title = `${c.title}: ${c.hostName} & ${name}`;
   const desc = inviteText(title, new Date(start), url, prettyId(roomId));
   const inv = { uid: roomId.split("~")[0], title, start: new Date(start), durationMin: c.durationMin, description: desc, url, organizerName: c.hostName, remindersMin: [1440, 60] };

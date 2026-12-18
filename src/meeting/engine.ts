@@ -108,6 +108,7 @@ export type JoinOptions = {
   camDeviceId?: string;
   linkWaitingRoom: boolean; // from the invite link, used until the host's settings arrive
   asGuest?: boolean; // host chose to join their own meeting as a guest
+  relays?: string[]; // custom signaling relays from the invite link
   title?: string;
 };
 
@@ -242,6 +243,9 @@ export class Meeting {
   get passcode() {
     return this.opts.passcode;
   }
+  get relays() {
+    return this.opts.relays ?? [];
+  }
   /** My current outgoing audio+video (after device swaps), e.g. for recording. */
   private selfStreamCache: { a: MediaStreamTrack | null; v: MediaStreamTrack | null; s: MediaStream } | null = null;
   selfStream(): MediaStream | null {
@@ -347,6 +351,7 @@ export class Meeting {
         {
           appId: APP_ID,
           password: o.passcode || undefined,
+          ...(o.relays?.length ? { relayConfig: { urls: o.relays } } : {}),
           identity,
           ...(turn.length ? { turnConfig: turn as TurnServerConfig[] } : {}),
           use: [roles()],

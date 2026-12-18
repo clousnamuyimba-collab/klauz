@@ -13,7 +13,7 @@ import { downloadBlob, downloadText, inviteText } from "../lib/ics";
 import { askClaude, AiError, MEETING_SYSTEM, SUMMARY_PROMPT } from "../lib/ai";
 import { getMyUserId } from "./identity";
 
-type Props = { roomId: string; passcode: string; waitingRoom: boolean; title?: string; autojoin?: boolean };
+type Props = { roomId: string; passcode: string; waitingRoom: boolean; title?: string; relays: string[] };
 
 export function MeetingPage(props: Props) {
   const [meeting, setMeeting] = useState<Meeting | null>(null);
@@ -36,6 +36,7 @@ export function MeetingPage(props: Props) {
             linkWaitingRoom: props.waitingRoom,
             title: opts.asGuest ? undefined : props.title,
             asGuest: opts.asGuest,
+            relays: props.relays,
           });
           m.ensureAudio();
           void m.join();
@@ -268,7 +269,7 @@ function InMeeting({ m, onEnd }: { m: Meeting; onEnd: () => void }) {
 
   const s = m.settings;
   const title = s.title;
-  const link = joinLink(m.roomId, m.passcode);
+  const link = joinLink(m.roomId, m.passcode, m.relays);
 
   const recSources = (): RecSource[] => {
     const out: RecSource[] = [];

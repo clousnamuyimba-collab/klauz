@@ -21,6 +21,7 @@ export type BookingConfig = {
   bufferMin: number;
   noticeMin: number;
   questions: BookingQuestion[];
+  relays?: string[]; // host's custom signaling relays, if any
 };
 
 // ---- link encoding (base64url JSON) ----

@@ -55,6 +55,10 @@ Klauz is a Zoom-style meeting platform that runs entirely on GitHub Pages. Calls
 | Reminders | Built into the calendar invite |
 | AI | Your browser calls the Claude API directly with your own key |
 
+**Connection test:** open `#/selftest` (or **Settings → Run a connection test**) to check whether a browser and network can run calls.
+
+**Self-hosting a relay (optional):** `npm run relay` starts a tiny signaling relay (`tools/relay.mjs`). Put it behind `wss://` and add it under **Settings → Custom relays**; it's then included in your invite links.
+
 **Limits to know:** a mesh call suits about 6 people on video (more with cameras off). You're the host of meetings created from the same browser. On very strict networks, add a TURN server in **Settings** (e.g. free [Open Relay](https://www.metered.ca/tools/openrelay/) credentials).
 
 ---

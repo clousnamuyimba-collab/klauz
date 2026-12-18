@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { deleteMeeting, getMeetings, getProfile, saveMeeting, type ScheduledMeeting } from "../lib/storage";
+import { customRelays, deleteMeeting, getMeetings, getProfile, saveMeeting, type ScheduledMeeting } from "../lib/storage";
 import { joinLink, prettyId, randomCode } from "../lib/ids";
 import { buildIcs, downloadText, googleCalendarUrl, inviteText } from "../lib/ics";
 import { newRoomId } from "./Home";
@@ -16,8 +16,8 @@ export function meetingHref(m: ScheduledMeeting) {
   return `#/j/${encodeURIComponent(m.id)}?${q}`;
 }
 export function shareLink(m: ScheduledMeeting) {
-  const base = joinLink(m.id, m.passcode);
-  return m.waitingRoom ? `${base}${m.passcode ? "&" : "?"}wr=1` : base;
+  const base = joinLink(m.id, m.passcode, customRelays());
+  return m.waitingRoom ? `${base}${base.includes("?") ? "&" : "?"}wr=1` : base;
 }
 
 function invite(m: ScheduledMeeting) {

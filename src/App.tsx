@@ -6,6 +6,7 @@ import { SettingsPage } from "./pages/Settings";
 import { HelpPage } from "./pages/Help";
 import { SelfTest } from "./pages/SelfTest";
 import { MeetingPage } from "./meeting/MeetingPage";
+import { customRelays, parseRelays } from "./lib/storage";
 
 // Hash routing works on GitHub Pages with no server rewrites.
 function useHash() {
@@ -40,6 +41,7 @@ export function App() {
         passcode={q.get("pwd") ?? ""}
         waitingRoom={q.get("wr") === "1"}
         title={q.get("title") ?? undefined}
+        relays={q.get("r") ? parseRelays(q.get("r")!) : customRelays()}
       />
     );
   }

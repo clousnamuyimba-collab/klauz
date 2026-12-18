@@ -29,7 +29,8 @@ export function Home() {
     e.preventDefault();
     const p = parseJoinInput(code);
     if (!p) return setErr("Paste the full invite link you were sent.");
-    location.hash = `#/j/${encodeURIComponent(p.roomId)}${p.passcode ? `?pwd=${encodeURIComponent(p.passcode)}` : ""}`;
+    const qs = new URLSearchParams({ ...(p.passcode ? { pwd: p.passcode } : {}), ...(p.relays ? { r: p.relays } : {}) }).toString();
+    location.hash = `#/j/${encodeURIComponent(p.roomId)}${qs ? "?" + qs : ""}`;
   };
 
   return (
