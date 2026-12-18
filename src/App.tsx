@@ -4,6 +4,7 @@ import { MeetingsPage, SchedulePage } from "./pages/Schedule";
 import { BookingSetup, BookPage } from "./pages/Booking";
 import { SettingsPage } from "./pages/Settings";
 import { HelpPage } from "./pages/Help";
+import { SelfTest } from "./pages/SelfTest";
 import { MeetingPage } from "./meeting/MeetingPage";
 
 // Hash routing works on GitHub Pages with no server rewrites.
@@ -65,6 +66,9 @@ export function App() {
       break;
     case "help":
       page = <HelpPage slug={arg} />;
+      break;
+    case "selftest":
+      page = <SelfTest />;
       break;
     default:
       page = (

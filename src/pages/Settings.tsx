@@ -115,6 +115,9 @@ export function SettingsPage() {
           placeholder='[{"urls":"turn:global.relay.metered.ca:80","username":"…","credential":"…"}]'
         />
         {!turnOk && <p className="bad small">That doesn't look like a valid ICE servers array.</p>}
+        <a href="#/selftest" className="small">
+          Run a connection test →
+        </a>
       </section>
 
       <div className="row gap-s">
