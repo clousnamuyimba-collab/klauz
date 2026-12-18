@@ -569,11 +569,46 @@ function InfoPanel({ m, link, onClose }: { m: Meeting; link: string; onClose: ()
             Send by email
           </a>
         </div>
+        <Diagnostics m={m} />
         <p className="muted small">
           Klauz meetings run directly between browsers, so they work best with up to about 6 people on video (more with cameras off).
         </p>
       </div>
     </aside>
+  );
+}
+
+function Diagnostics({ m }: { m: Meeting }) {
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => tick((x) => x + 1), 1000);
+    return () => clearInterval(t);
+  }, []);
+  const d = m.diagnostics();
+  const open = d.relays.filter((r) => r.state === "open").length;
+  return (
+    <details className="card">
+      <summary>
+        Connection: {open}/{d.relays.length} relays · {d.peers.length} peer{d.peers.length === 1 ? "" : "s"}
+      </summary>
+      <div className="small mono diag">
+        {d.relays.map((r) => (
+          <div key={r.url}>
+            {r.state === "open" ? "🟢" : r.state === "connecting" ? "🟡" : "🔴"} {r.url.replace("wss://", "")}
+          </div>
+        ))}
+        {d.peers.map((p) => (
+          <div key={p.id}>
+            👤 {p.user}: {p.state}
+          </div>
+        ))}
+        {d.errors.map((e, i) => (
+          <div key={i} className="bad">
+            {e}
+          </div>
+        ))}
+      </div>
+    </details>
   );
 }
 

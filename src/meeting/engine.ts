@@ -5,7 +5,7 @@
 // passcode, and gives us signed shared state, so host powers (waiting room,
 // mute, remove, polls…) can't be faked by other participants.
 
-import { joinRoom, roles, type RolesPluginApi, type Room, type TurnServerConfig, type UserIdentity } from "trystero";
+import { getRelaySockets, joinRoom, roles, type RolesPluginApi, type Room, type TurnServerConfig, type UserIdentity } from "trystero";
 import { getHostIdentity } from "./identity";
 import {
   blackVideoTrack,
@@ -221,6 +221,24 @@ export class Meeting {
     this.camDeviceId = opts.camDeviceId;
   }
 
+  errorLog: string[] = [];
+  /** Connection diagnostics for the info panel. */
+  diagnostics() {
+    const names = ["connecting", "open", "closing", "closed"];
+    let relays: { url: string; state: string }[] = [];
+    try {
+      relays = Object.entries(getRelaySockets()).map(([url, ws]) => ({ url, state: names[ws.readyState] ?? "?" }));
+    } catch {
+      /* ignore */
+    }
+    const peers = this.room ? Object.entries(this.room.getPeers()).map(([id, p]) => ({
+      id: id.slice(0, 6),
+      user: (this.profile(p.userId)?.name ?? p.userId.slice(0, 6)),
+      state: p.connection?.connectionState ?? (p.direct ? "direct" : "relayed"),
+    })) : [];
+    return { relays, peers, errors: this.errorLog };
+  }
+
   get passcode() {
     return this.opts.passcode;
   }
@@ -337,6 +355,7 @@ export class Meeting {
       ) as unknown as Room & RolesPluginApi;
 
       this.room.onError((err) => {
+        this.errorLog = [...this.errorLog, `${new Date().toLocaleTimeString()} ${err.code}: ${err.message}`].slice(-12);
         if (err.code === "banned") {
           this.phase = "removed";
           this.bump();
