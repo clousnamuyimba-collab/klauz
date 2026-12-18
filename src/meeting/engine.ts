@@ -107,6 +107,7 @@ export type JoinOptions = {
   micDeviceId?: string;
   camDeviceId?: string;
   linkWaitingRoom: boolean; // from the invite link, used until the host's settings arrive
+  asGuest?: boolean; // host chose to join their own meeting as a guest
   title?: string;
 };
 
@@ -320,7 +321,7 @@ export class Meeting {
 
       // 2) identity: the host uses their saved key; guests get a throwaway one
       const hostId = await getHostIdentity();
-      const amHost = this.hostUserId === hostId.userId;
+      const amHost = !o.asGuest && this.hostUserId === hostId.userId;
       const identity: UserIdentity | "none" = amHost ? hostId : "none";
       const turn = turnServers();
 
@@ -521,7 +522,7 @@ export class Meeting {
   isCohostUser = (userId: string) => this.rolesOf(userId).includes("cohost");
   isPrivileged = (userId: string) => this.isHostUser(userId) || this.isCohostUser(userId);
   get isHost() {
-    return !!this.selfUserId && this.selfUserId === this.hostUserId;
+    return !!this.selfUserId && this.selfUserId === this.hostUserId && !this.opts.asGuest;
   }
   get canModerate() {
     return !!this.selfUserId && this.isPrivileged(this.selfUserId);

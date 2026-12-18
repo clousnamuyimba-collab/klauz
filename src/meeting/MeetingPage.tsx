@@ -34,7 +34,8 @@ export function MeetingPage(props: Props) {
             micDeviceId: opts.micId,
             camDeviceId: opts.camId,
             linkWaitingRoom: props.waitingRoom,
-            title: props.title,
+            title: opts.asGuest ? undefined : props.title,
+            asGuest: opts.asGuest,
           });
           m.ensureAudio();
           void m.join();
@@ -47,7 +48,7 @@ export function MeetingPage(props: Props) {
 
 // ---------------- Pre-join (device check) ----------------
 
-type JoinChoice = { name: string; mic: boolean; cam: boolean; micId?: string; camId?: string; passcode: string };
+type JoinChoice = { name: string; mic: boolean; cam: boolean; micId?: string; camId?: string; passcode: string; asGuest?: boolean };
 
 function PreJoin({ roomId, passcode, onJoin }: Props & { onJoin: (o: JoinChoice) => void }) {
   const profile = getProfile();
@@ -121,10 +122,11 @@ function PreJoin({ roomId, passcode, onJoin }: Props & { onJoin: (o: JoinChoice)
     };
   }, [mic, micId]);
 
+  const [asGuest, setAsGuest] = useState(false);
   const join = () => {
     const n = name.trim() || "Guest";
-    saveProfile({ name: n, color: profile.color || pickColor(n) });
-    onJoin({ name: n, mic, cam, micId, camId, passcode: pwd });
+    if (!asGuest) saveProfile({ name: n, color: profile.color || pickColor(n) });
+    onJoin({ name: n, mic, cam, micId, camId, passcode: pwd, asGuest });
   };
 
   return (
@@ -150,8 +152,14 @@ function PreJoin({ roomId, passcode, onJoin }: Props & { onJoin: (o: JoinChoice)
           <h1>Ready to join?</h1>
           <p className="muted">
             Meeting ID {prettyId(roomId)}
-            {amHost && <span className="tag open">You're the host</span>}
+            {amHost && !asGuest && <span className="tag open">You're the host</span>}
           </p>
+          {amHost && (
+            <label className="choice small">
+              <input type="checkbox" checked={asGuest} onChange={() => setAsGuest(!asGuest)} /> Join as a guest instead (e.g. to see what
+              guests see)
+            </label>
+          )}
           <label>
             Your name
             <input value={name} onChange={(e) => setName(e.target.value)} maxLength={40} placeholder="e.g. Amina" autoFocus onKeyDown={(e) => e.key === "Enter" && join()} />
