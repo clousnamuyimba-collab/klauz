@@ -1,27 +1,18 @@
-// Meeting IDs and links.
-//
-// A KlauzMeet room id looks like  "k7m2qx9a4d~<hostUserId>".
-// The part after "~" is the host's public-key fingerprint, so every guest can
-// verify who the real host is without any server (Trystero's roles plugin).
+// Meeting IDs and invite links. A meeting ID is 10 letters/digits ("k7m2qx9a4d");
+// who hosts it is stored in the database, not in the link.
 
-const ALPHABET = "abcdefghijkmnpqrstuvwxyz23456789"; // no look-alikes (l, o, 0, 1)
+const ALPHABET = "abcdefghijkmnpqrstuvwxyz23456789";
 
 export function randomCode(len = 10): string {
   const bytes = crypto.getRandomValues(new Uint8Array(len));
   return Array.from(bytes, (b) => ALPHABET[b % ALPHABET.length]).join("");
 }
 
-export const roomIdFor = (base: string, hostUserId: string) => `${base}~${hostUserId}`;
+export const newMeetingId = () => randomCode(10);
 
-export function splitRoomId(id: string): { base: string; host: string | null } {
-  const i = id.indexOf("~");
-  return i === -1 ? { base: id, host: null } : { base: id.slice(0, i), host: id.slice(i + 1) };
-}
-
-/** Human-friendly meeting number: "k7m-2qx-9a4d". */
+/** "k7m-2qx-9a4d" */
 export function prettyId(id: string): string {
-  const { base } = splitRoomId(id);
-  return base.length === 10 ? `${base.slice(0, 3)}-${base.slice(3, 6)}-${base.slice(6)}` : base;
+  return id.length === 10 ? `${id.slice(0, 3)}-${id.slice(3, 6)}-${id.slice(6)}` : id;
 }
 
 export function appBaseUrl(): string {
@@ -29,28 +20,22 @@ export function appBaseUrl(): string {
   return origin + pathname.replace(/index\.html$/, "");
 }
 
-/** Shareable join link. The passcode lives in the #fragment, which browsers never send to any server. */
-export function joinLink(roomId: string, passcode?: string, relays: string[] = []): string {
-  const p = new URLSearchParams();
-  if (passcode) p.set("pwd", passcode);
-  if (relays.length) p.set("r", relays.join(","));
-  const q = p.toString();
-  return `${appBaseUrl()}#/j/${encodeURIComponent(roomId)}${q ? "?" + q : ""}`;
+/** Shareable join link. The passcode lives after "#", which browsers never send to any server. */
+export function joinLink(meetingId: string, passcode?: string | null): string {
+  const q = passcode ? `?pwd=${encodeURIComponent(passcode)}` : "";
+  return `${appBaseUrl()}#/j/${meetingId}${q}`;
 }
 
-/**
- * Accepts a full KlauzMeet link, "#/j/…" fragment, or a raw room id.
- * Returns null when nothing usable is found.
- */
-export function parseJoinInput(input: string): { roomId: string; passcode: string; relays?: string } | null {
+/** Accepts a full invite link, a "#/j/…" fragment, or a meeting ID (with or without dashes). */
+export function parseJoinInput(input: string): { meetingId: string; passcode: string } | null {
   const s = input.trim();
   if (!s) return null;
-  const m = s.match(/#\/j\/([^?\s]+)(?:\?([^\s]*))?/);
+  const m = s.match(/#\/j\/([a-z0-9]{10})(?:~[^?\s]*)?(?:\?([^\s]*))?/i);
   if (m) {
     const params = new URLSearchParams(m[2] ?? "");
-    const r = params.get("r");
-    return { roomId: decodeURIComponent(m[1]), passcode: params.get("pwd") ?? "", ...(r ? { relays: r } : {}) };
+    return { meetingId: m[1].toLowerCase(), passcode: params.get("pwd") ?? "" };
   }
-  if (/^[a-z0-9]{6,}~[A-Za-z0-9_-]+$/.test(s)) return { roomId: s, passcode: "" };
+  const bare = s.replace(/[\s-]/g, "").toLowerCase();
+  if (/^[a-z0-9]{10}$/.test(bare)) return { meetingId: bare, passcode: "" };
   return null;
 }

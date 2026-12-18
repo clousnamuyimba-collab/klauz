@@ -313,3 +313,50 @@ details summary { cursor: pointer; }
   .ellipsis { max-width: 45vw; }
   .alone { flex-direction: column; width: 90%; }
 }
+
+/* ---------------- SFU edition additions ---------------- */
+.setup-banner { background: #fef3c7; color: #92400e; padding: 0.6rem 1rem; text-align: center; font-size: 0.9rem; }
+.nav nav a.account-link { border: 1px solid var(--line); color: var(--text); }
+.tabs.light { background: #eef2ff; }
+.tabs.light button { color: #4338ca; }
+.tabs.light button.on { background: #fff; color: var(--primary); }
+
+.stage { position: relative; }
+.stage.gallery { grid-auto-rows: minmax(0, 1fr); }
+.pager { position: absolute; left: 50%; bottom: 0.6rem; transform: translateX(-50%); display: flex; align-items: center; gap: 0.4rem; background: rgba(15, 23, 42, 0.85); border: 1px solid #334155; border-radius: 999px; padding: 0.15rem 0.5rem; z-index: 8; font-size: 0.85rem; }
+.pager .icon-btn { width: 30px; height: 30px; font-size: 1.3rem; color: #e2e8f0; }
+.pager .icon-btn:disabled { opacity: 0.3; cursor: default; }
+.stage-hint { position: absolute; top: 1rem; left: 50%; transform: translateX(-50%); color: var(--muted); font-size: 0.9rem; }
+.pin-btn.on { opacity: 1; background: var(--primary); }
+
+.seg { display: inline-flex; background: #0f172a; border: 1px solid #334155; border-radius: 10px; padding: 2px; }
+.seg button { display: inline-flex; align-items: center; gap: 0.3rem; border: 0; background: transparent; color: var(--muted); padding: 0.3rem 0.55rem; border-radius: 8px; font: inherit; font-size: 0.8rem; cursor: pointer; }
+.seg button.on { background: #1e293b; color: #fff; }
+
+.banner { position: absolute; top: 0.8rem; left: 50%; transform: translateX(-50%); background: #b45309; color: #fff; padding: 0.4rem 0.9rem; border-radius: 999px; z-index: 9; border: 0; font: inherit; font-weight: 600; }
+.banner.clickable { cursor: pointer; background: var(--primary); top: 3.2rem; }
+
+.search { margin-bottom: 0.1rem; }
+.chips { display: flex; gap: 0.35rem; flex-wrap: wrap; }
+.chip { border: 1px solid #334155; background: transparent; color: #cbd5e1; border-radius: 999px; padding: 0.25rem 0.65rem; font: inherit; font-size: 0.8rem; cursor: pointer; }
+.chip.on { background: #4f46e5; border-color: #4f46e5; color: #fff; }
+.chip.warn:not(.on) { border-color: #f59e0b; color: #fbbf24; }
+.vlist-box { flex: 1; min-height: 220px; }
+.vlist { overflow-y: auto; position: relative; }
+.vrow { position: absolute; left: 0; right: 0; }
+.vrow .person { height: 100%; }
+
+.menu.sheet { position: absolute; left: 0.75rem; right: 0.75rem; bottom: 0.75rem; top: auto; z-index: 40; max-height: 70%; overflow-y: auto; }
+.sheet-title { padding: 0.5rem 0.7rem; font-weight: 700; border-bottom: 1px solid #334155; margin-bottom: 0.2rem; }
+.panel { position: relative; }
+
+.suggest { display: flex; flex-direction: column; background: #0f172a; border: 1px solid #334155; border-radius: 10px; overflow: hidden; }
+.suggest button { text-align: left; padding: 0.45rem 0.7rem; border: 0; background: transparent; color: #e2e8f0; font: inherit; cursor: pointer; }
+.suggest button:hover { background: #1e293b; }
+.badge.dot { min-width: 10px; height: 10px; padding: 0; top: -3px; right: -6px; }
+.panel .card.current { border-color: #4f46e5; }
+
+@media (max-width: 600px) {
+  .seg button span { display: none; }
+  .topbar .tag { display: none; }
+}

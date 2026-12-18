@@ -8,7 +8,7 @@ import {
   zonedToUtc,
   type BookingConfig,
 } from "../src/lib/booking";
-import { parseJoinInput, prettyId, splitRoomId } from "../src/lib/ids";
+import { parseJoinInput, prettyId } from "../src/lib/ids";
 
 describe("ics", () => {
   it("formats UTC dates", () => {
@@ -59,7 +59,6 @@ const cfg: BookingConfig = {
   v: 1,
   title: "1-on-1 Strategy Call",
   hostName: "Clous",
-  hostUserId: "U1",
   durationMin: 30,
   days: [1, 2, 3, 4, 5],
   startMin: 9 * 60,
@@ -100,16 +99,13 @@ describe("booking", () => {
 });
 
 describe("ids", () => {
-  it("splits and prettifies", () => {
-    expect(splitRoomId("abcdefghjk~UID")).toEqual({ base: "abcdefghjk", host: "UID" });
-    expect(prettyId("abcdefghjk~UID")).toBe("abc-def-ghjk");
+  it("prettifies", () => {
+    expect(prettyId("abcdefghjk")).toBe("abc-def-ghjk");
   });
-  it("parses links and raw ids", () => {
-    expect(parseJoinInput("https://u.github.io/klauz/#/j/abc234defg~Xy_9?pwd=12%203")).toEqual({
-      roomId: "abc234defg~Xy_9",
-      passcode: "12 3",
-    });
-    expect(parseJoinInput("abc234defg~Xy_9")).toEqual({ roomId: "abc234defg~Xy_9", passcode: "" });
+  it("parses links, IDs with dashes, and old Klauz links", () => {
+    expect(parseJoinInput("https://u.github.io/klauz/#/j/abc234defg?pwd=12%203")).toEqual({ meetingId: "abc234defg", passcode: "12 3" });
+    expect(parseJoinInput("abc-234-defg")).toEqual({ meetingId: "abc234defg", passcode: "" });
+    expect(parseJoinInput("https://u.github.io/klauz/#/j/abc234defg~Xy_9?pwd=1")).toEqual({ meetingId: "abc234defg", passcode: "1" });
     expect(parseJoinInput("hello")).toBeNull();
   });
 });

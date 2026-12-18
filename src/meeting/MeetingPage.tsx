@@ -1,75 +1,67 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Track } from "livekit-client";
 import { Meeting } from "./engine";
 import { getCamera, getMic, listDevices, makeLevelMeter } from "./media";
 import { MeetingRecorder, type RecSource } from "./recorder";
-import { Stage, type Layout } from "./ui/Stage";
-import { Avatar, Icon, RemoteAudio, Video, copy, useMeeting } from "./ui/common";
+import { Stage } from "./ui/Stage";
+import { Avatar, Icon, Video, copy, useMeeting } from "./ui/common";
 import { ChatPanel, ParticipantsPanel } from "./ui/PeoplePanels";
 import { BreakoutPanel, PollsPanel, QaPanel } from "./ui/EngagePanels";
 import { AiPanel, CaptionOverlay, CaptionsPanel, Markdown } from "./ui/AiPanels";
-import { addHistory, getProfile, getSettings, saveProfile, pickColor } from "../lib/storage";
-import { joinLink, prettyId, splitRoomId } from "../lib/ids";
+import { addHistory, getProfile, getSettings, pickColor, saveProfile } from "../lib/storage";
+import { joinLink, prettyId } from "../lib/ids";
 import { downloadBlob, downloadText, inviteText } from "../lib/ics";
-import { askClaude, AiError, MEETING_SYSTEM, SUMMARY_PROMPT } from "../lib/ai";
-import { getMyUserId } from "./identity";
+import { backendConfigured, streamAi } from "../lib/backend";
+import { useAuth } from "../lib/useAuth";
 
-type Props = { roomId: string; passcode: string; waitingRoom: boolean; title?: string; relays: string[] };
+type Props = { meetingId: string; passcode: string };
 
 export function MeetingPage(props: Props) {
   const [meeting, setMeeting] = useState<Meeting | null>(null);
-  const [ended, setEnded] = useState<{ m: Meeting } | null>(null);
+  const [ended, setEnded] = useState<Meeting | null>(null);
+  const [passcode, setPasscode] = useState(props.passcode);
 
-  if (ended) return <AfterMeeting m={ended.m} onRejoin={() => (setEnded(null), setMeeting(null))} />;
+  useEffect(() => () => meeting?.dispose(), [meeting]);
+
+  if (!backendConfigured)
+    return <Center title="KlauzMeet isn't connected yet" text="The site owner needs to add the server settings (see the README)." action={<a className="btn" href="#/">Back home</a>} />;
+  if (ended) return <AfterMeeting m={ended} onRejoin={() => (setEnded(null), setMeeting(null))} />;
   if (!meeting)
     return (
       <PreJoin
-        {...props}
-        onJoin={(opts) => {
-          const m = new Meeting({
-            roomId: props.roomId,
-            passcode: opts.passcode,
-            name: opts.name,
-            micOn: opts.mic,
-            camOn: opts.cam,
-            micDeviceId: opts.micId,
-            camDeviceId: opts.camId,
-            linkWaitingRoom: props.waitingRoom,
-            title: opts.asGuest ? undefined : props.title,
-            asGuest: opts.asGuest,
-            relays: props.relays,
-          });
-          m.ensureAudio();
+        meetingId={props.meetingId}
+        passcode={passcode}
+        onJoin={(o) => {
+          setPasscode(o.passcode);
+          const m = new Meeting({ meetingId: props.meetingId, passcode: o.passcode, name: o.name, micOn: o.mic, camOn: o.cam, micDeviceId: o.micId, camDeviceId: o.camId });
           void m.join();
           setMeeting(m);
         }}
       />
     );
-  return <InMeeting m={meeting} onEnd={() => setEnded({ m: meeting })} />;
+  return <InMeeting m={meeting} onEnd={() => setEnded(meeting)} onRetry={() => setMeeting(null)} />;
 }
 
 // ---------------- Pre-join (device check) ----------------
 
-type JoinChoice = { name: string; mic: boolean; cam: boolean; micId?: string; camId?: string; passcode: string; asGuest?: boolean };
+type JoinChoice = { name: string; mic: boolean; cam: boolean; micId?: string; camId?: string; passcode: string };
 
-function PreJoin({ roomId, passcode, onJoin }: Props & { onJoin: (o: JoinChoice) => void }) {
-  const profile = getProfile();
-  const [name, setName] = useState(profile.name);
+function PreJoin({ meetingId, passcode, onJoin }: { meetingId: string; passcode: string; onJoin: (o: JoinChoice) => void }) {
+  const auth = useAuth();
+  const [name, setName] = useState(getProfile().name);
   const [pwd, setPwd] = useState(passcode);
   const [mic, setMic] = useState(true);
   const [cam, setCam] = useState(true);
   const [camStream, setCamStream] = useState<MediaStream | null>(null);
-  const [camErr, setCamErr] = useState("");
-  const [micErr, setMicErr] = useState("");
+  const [errs, setErrs] = useState<string[]>([]);
   const [level, setLevel] = useState(0);
   const [devices, setDevices] = useState<{ cams: MediaDeviceInfo[]; mics: MediaDeviceInfo[] }>({ cams: [], mics: [] });
   const [camId, setCamId] = useState<string>();
   const [micId, setMicId] = useState<string>();
-  const [amHost, setAmHost] = useState(false);
-  const host = splitRoomId(roomId).host;
 
   useEffect(() => {
-    void getMyUserId().then((u) => setAmHost(u === host));
-  }, [host]);
+    if (!name && auth.user?.user_metadata?.display_name) setName(auth.user.user_metadata.display_name);
+  }, [auth.user]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     let stopped = false;
@@ -82,12 +74,11 @@ function PreJoin({ roomId, passcode, onJoin }: Props & { onJoin: (o: JoinChoice)
       .then((t) => {
         if (stopped) return t.stop();
         track = t;
-        setCamErr("");
         setCamStream(new MediaStream([t]));
         void listDevices().then(setDevices);
       })
       .catch((e) => {
-        setCamErr(e?.name === "NotAllowedError" ? "Camera permission was blocked." : "No camera found.");
+        setErrs((x) => [...x, e?.name === "NotAllowedError" ? "Camera permission was blocked." : "No camera found."]);
         setCam(false);
       });
     return () => {
@@ -97,7 +88,10 @@ function PreJoin({ roomId, passcode, onJoin }: Props & { onJoin: (o: JoinChoice)
   }, [cam, camId]);
 
   useEffect(() => {
-    if (!mic) return setLevel(0);
+    if (!mic) {
+      setLevel(0);
+      return;
+    }
     let stopped = false;
     let track: MediaStreamTrack | null = null;
     let meter: ReturnType<typeof makeLevelMeter> | null = null;
@@ -106,13 +100,12 @@ function PreJoin({ roomId, passcode, onJoin }: Props & { onJoin: (o: JoinChoice)
       .then((t) => {
         if (stopped) return t.stop();
         track = t;
-        setMicErr("");
         meter = makeLevelMeter(new MediaStream([t]));
         timer = setInterval(() => setLevel(meter!.level()), 120);
         void listDevices().then(setDevices);
       })
       .catch((e) => {
-        setMicErr(e?.name === "NotAllowedError" ? "Microphone permission was blocked." : "No microphone found.");
+        setErrs((x) => [...x, e?.name === "NotAllowedError" ? "Microphone permission was blocked." : "No microphone found."]);
         setMic(false);
       });
     return () => {
@@ -123,11 +116,10 @@ function PreJoin({ roomId, passcode, onJoin }: Props & { onJoin: (o: JoinChoice)
     };
   }, [mic, micId]);
 
-  const [asGuest, setAsGuest] = useState(false);
   const join = () => {
     const n = name.trim() || "Guest";
-    if (!asGuest) saveProfile({ name: n, color: profile.color || pickColor(n) });
-    onJoin({ name: n, mic, cam, micId, camId, passcode: pwd, asGuest });
+    saveProfile({ name: n });
+    onJoin({ name: n, mic, cam, micId, camId, passcode: pwd });
   };
 
   return (
@@ -151,16 +143,7 @@ function PreJoin({ roomId, passcode, onJoin }: Props & { onJoin: (o: JoinChoice)
         </div>
         <div className="prejoin-form">
           <h1>Ready to join?</h1>
-          <p className="muted">
-            Meeting ID {prettyId(roomId)}
-            {amHost && !asGuest && <span className="tag open">You're the host</span>}
-          </p>
-          {amHost && (
-            <label className="choice small">
-              <input type="checkbox" checked={asGuest} onChange={() => setAsGuest(!asGuest)} /> Join as a guest instead (e.g. to see what
-              guests see)
-            </label>
-          )}
+          <p className="muted">Meeting ID {prettyId(meetingId)}</p>
           <label>
             Your name
             <input value={name} onChange={(e) => setName(e.target.value)} maxLength={40} placeholder="e.g. Amina" autoFocus onKeyDown={(e) => e.key === "Enter" && join()} />
@@ -193,14 +176,15 @@ function PreJoin({ roomId, passcode, onJoin }: Props & { onJoin: (o: JoinChoice)
               </select>
             </label>
           )}
-          {(camErr || micErr) && (
-            <p className="muted small">
-              {[camErr, micErr].filter(Boolean).join(" ")} You can still join and turn them on later.
-            </p>
-          )}
+          {errs.length > 0 && <p className="muted small">{[...new Set(errs)].join(" ")} You can still join and turn them on later.</p>}
           <button className="btn primary big full" onClick={join}>
             Join meeting
           </button>
+          <p className="muted small">
+            {auth.user && !auth.user.is_anonymous
+              ? `Signed in as ${auth.user.email}. If you host this meeting, you'll get host controls on any device.`
+              : "Joining as a guest. Sign in to keep host controls on all your devices."}
+          </p>
           <a className="muted small" href="#/">
             ← Back to home
           </a>
@@ -215,39 +199,30 @@ function PreJoin({ roomId, passcode, onJoin }: Props & { onJoin: (o: JoinChoice)
 type PanelName = "people" | "chat" | "polls" | "qa" | "rooms" | "ai" | "captions" | "info" | null;
 const EMOJIS = ["👍", "👏", "❤️", "😂", "😮", "🎉"];
 
-function InMeeting({ m, onEnd }: { m: Meeting; onEnd: () => void }) {
+function InMeeting({ m, onEnd, onRetry }: { m: Meeting; onEnd: () => void; onRetry: () => void }) {
   useMeeting(m);
   const [panel, setPanel] = useState<PanelName>(null);
-  const [layout, setLayout] = useState<Layout>("gallery");
-  const [pinned, setPinned] = useState<string | null>(null);
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [leaveOpen, setLeaveOpen] = useState(false);
   const [rec, setRec] = useState<MeetingRecorder | null>(null);
-  const [, force] = useState(0);
   const [toast, setToast] = useState<string | null>(null);
+  const [, tick] = useState(0);
   const started = useRef(Date.now());
 
-  // tick the clock
   useEffect(() => {
-    const t = setInterval(() => force((x) => x + 1), 1000);
+    const t = setInterval(() => tick((x) => x + 1), 1000);
     return () => clearInterval(t);
   }, []);
-
-  // notices from the engine become toasts
   useEffect(() => {
     if (!m.notice) return;
     setToast(m.notice.text);
     const t = setTimeout(() => setToast(null), 5000);
     return () => clearTimeout(t);
   }, [m.notice]);
-
-  // meeting over
   useEffect(() => {
     if (["removed", "ended", "left"].includes(m.phase)) onEnd();
   }, [m.phase, onEnd]);
-
-  // warn before closing the tab
   useEffect(() => {
     const h = (e: BeforeUnloadEvent) => {
       if (m.phase === "in") e.preventDefault();
@@ -255,32 +230,54 @@ function InMeeting({ m, onEnd }: { m: Meeting; onEnd: () => void }) {
     window.addEventListener("beforeunload", h);
     return () => window.removeEventListener("beforeunload", h);
   }, [m]);
-
-  // keyboard shortcuts: Alt+A mic, Alt+V cam
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
       if (!e.altKey) return;
-      if (e.key.toLowerCase() === "a") void m.setMic(!m.micOn);
-      if (e.key.toLowerCase() === "v") void m.setCam(!m.camOn);
+      const k = e.key.toLowerCase();
+      if (k === "a") void m.setMic(!m.me?.mic);
+      if (k === "v") void m.setCam(!m.me?.cam);
+      if (k === "arrowright") m.setPage(m.plan.page + 1);
+      if (k === "arrowleft") m.setPage(m.plan.page - 1);
     };
     window.addEventListener("keydown", h);
     return () => window.removeEventListener("keydown", h);
   }, [m]);
 
-  const s = m.settings;
-  const title = s.title;
-  const link = joinLink(m.roomId, m.passcode, m.relays);
+  const s = m.state;
+  const title = s?.title ?? "KlauzMeet meeting";
+  const link = joinLink(m.meetingId, m.passcode);
 
+  // Record what's on screen plus everyone's audio we're receiving.
+  const streamCache = useRef(new Map<string, MediaStream>());
+  const streamOf = (tracks: (MediaStreamTrack | undefined)[]) => {
+    const ts = tracks.filter((t): t is MediaStreamTrack => !!t);
+    const key = ts.map((t) => t.id).join("|");
+    let st = streamCache.current.get(key);
+    if (!st) {
+      st = new MediaStream(ts);
+      streamCache.current.set(key, st);
+    }
+    return ts.length ? st : null;
+  };
   const recSources = (): RecSource[] => {
     const out: RecSource[] = [];
-    for (const { userId, p, self } of m.roomPeople()) {
-      const media = self ? { cam: m.selfStream() ?? undefined, screen: m.screenStream ?? undefined } : m.mediaOf(userId);
-      out.push({ key: userId + ":cam", label: p.name, stream: media.cam ?? null, kind: "cam", camOn: p.cam, color: p.color });
-      if (p.screen) out.push({ key: userId + ":screen", label: p.name, stream: (media.screen as MediaStream) ?? null, kind: "screen", camOn: true, color: p.color });
+    const onPage = new Set(m.plan.pageIdentities);
+    for (const p of m.peopleInRoom()) {
+      const part = m.participant(p.identity);
+      const v = part?.getTrackPublication(Track.Source.Camera)?.track?.mediaStreamTrack;
+      const a = part?.getTrackPublication(Track.Source.Microphone)?.track?.mediaStreamTrack;
+      if (onPage.has(p.identity)) out.push({ key: p.identity, label: p.name, stream: streamOf([v, a]), kind: "cam", camOn: p.cam, color: p.color });
+      else if (a && p.mic) out.push({ key: p.identity, label: p.name, stream: streamOf([a]), kind: "audio", camOn: false, color: p.color });
+    }
+    const sh = m.screenSharer();
+    if (sh) {
+      const part = m.participant(sh);
+      const v = part?.getTrackPublication(Track.Source.ScreenShare)?.track?.mediaStreamTrack;
+      const a = part?.getTrackPublication(Track.Source.ScreenShareAudio)?.track?.mediaStreamTrack;
+      out.push({ key: sh + ":screen", label: part?.name ?? "", stream: streamOf([v, a]), kind: "screen", camOn: true, color: "#000" });
     }
     return out;
   };
-
   const toggleRecord = async () => {
     if (rec) {
       const { blob, ext } = await rec.stop();
@@ -290,94 +287,106 @@ function InMeeting({ m, onEnd }: { m: Meeting; onEnd: () => void }) {
       void m.sendChat("⏹ Recording stopped.", null);
       return;
     }
-    if (!MeetingRecorder.supported()) {
-      setToast("Recording isn't supported in this browser. Try Chrome, Edge or Firefox on a computer.");
-      return;
-    }
+    if (!MeetingRecorder.supported()) return setToast("Recording isn't supported in this browser. Try Chrome, Edge or Firefox on a computer.");
     const r = new MeetingRecorder(recSources, title);
     r.start();
     setRec(r);
     void m.sendChat("⏺ This meeting is being recorded.", null);
   };
+  const finishRecording = async () => {
+    if (!rec) return;
+    const { blob, ext } = await rec.stop();
+    downloadBlob(`klauzmeet-recording.${ext}`, blob);
+  };
 
-  if (m.phase === "connecting") return <Center title="Joining…" text="Connecting to the meeting. This usually takes a few seconds." spinner />;
-  if (m.phase === "error") return <Center title="Couldn't join" text={m.error} action={<a className="btn" href="#/">Back home</a>} />;
-  if (m.phase === "waiting-host")
-    return <Center title="Waiting for the host" text="The meeting will start when the host joins. Keep this page open." spinner action={<button className="btn" onClick={() => m.leave()}>Leave</button>} />;
-  if (m.phase === "waiting-room")
+  if (m.phase === "connecting") return <Center title="Joining…" text="Connecting to the meeting." spinner />;
+  if (m.phase === "switching") return <Center title="Switching rooms…" text="One moment." spinner />;
+  if (m.phase === "error")
+    return (
+      <Center
+        title={m.errorStatus === 401 ? "Passcode needed" : "Couldn't join"}
+        text={m.error}
+        action={
+          <div className="row gap-s">
+            <button className="btn primary" onClick={onRetry}>
+              {m.errorStatus === 401 ? "Enter passcode" : "Try again"}
+            </button>
+            <a className="btn" href="#/">
+              Back home
+            </a>
+          </div>
+        }
+      />
+    );
+  if (m.phase === "waiting")
     return <Center title="Please wait" text="The host will let you in soon." spinner action={<button className="btn" onClick={() => m.leave()}>Leave</button>} />;
-  if (m.phase === "locked") return <Center title="This meeting is locked" text="The host has locked this meeting, so no one new can join." action={<button className="btn" onClick={() => m.leave()}>Leave</button>} />;
 
   const waiting = m.canModerate ? m.waitingPeople().length : 0;
-  const peopleCount = m.people().filter((x) => m.isAdmitted(x.userId)).length;
-  const b = m.breakouts;
+  const count = m.peopleInRoom().length;
+  const b = s?.breakout;
   const elapsed = Math.floor((Date.now() - started.current) / 1000);
   const togglePanel = (p: PanelName) => setPanel(panel === p ? null : p);
-  const openQ = m.questions().filter((q) => !q.meta.answered && !q.meta.dismissed).length;
-  const livePolls = m.canModerate ? 0 : m.polls.filter((p) => p.status === "open" && !m.myAnswer(p.id)?.length).length;
+  const me = m.me;
 
   return (
     <div className={`meeting ${panel ? "with-panel" : ""}`}>
-      {m.roomPeople()
-        .filter((x) => !x.self)
-        .map((x) => {
-          const media = m.mediaOf(x.userId);
-          return (
-            <span key={x.userId} hidden>
-              <RemoteAudio stream={media.cam} />
-              {x.p.screen && <RemoteAudio stream={media.screen} />}
-            </span>
-          );
-        })}
-
       <header className="topbar">
         <div className="row gap-s">
           <button className="icon-btn" title="Meeting info" onClick={() => togglePanel("info")}>
             <Icon name="info" />
           </button>
           <strong className="ellipsis">{title}</strong>
-          {m.myRoom >= 0 && <span className="tag open">{b.rooms[m.myRoom]}</span>}
-          {s.locked && (
+          {m.breakoutIndex >= 0 && b && <span className="tag open">{b.rooms[m.breakoutIndex]}</span>}
+          {s?.locked && (
             <span className="tag" title="Locked">
               <Icon name="lock" size={12} />
             </span>
           )}
+          <span className="tag">{count.toLocaleString()} in meeting</span>
         </div>
         <div className="row gap-s">
           {rec && <span className="rec-dot">● REC</span>}
-          {(m.captionsOn || s.captionsForAll) && <span className="tag">CC</span>}
+          {(m.captionsOn || s?.captionsForAll) && <span className="tag">CC</span>}
           <span className="muted mono">
             {Math.floor(elapsed / 60)}:{String(elapsed % 60).padStart(2, "0")}
           </span>
-          <button className="icon-btn" title={layout === "gallery" ? "Speaker view" : "Gallery view"} onClick={() => setLayout(layout === "gallery" ? "speaker" : "gallery")}>
-            <Icon name={layout === "gallery" ? "speaker" : "grid"} />
-          </button>
+          <div className="seg" role="group" aria-label="Layout">
+            <button className={m.view === "gallery" ? "on" : ""} onClick={() => m.setView("gallery")} title="Gallery (paginated)">
+              <Icon name="grid" size={16} />
+              <span>Gallery</span>
+            </button>
+            <button className={m.view === "speakers" ? "on" : ""} onClick={() => m.setView("speakers")} title="Active speakers">
+              <Icon name="speaker" size={16} />
+              <span>Speakers</span>
+            </button>
+          </div>
         </div>
       </header>
 
       <main className="stage-wrap">
-        <Stage m={m} layout={layout} pinned={pinned} setPinned={setPinned} />
+        <Stage m={m} />
         <CaptionOverlay m={m} />
         <div className="reactions-layer" aria-hidden>
           {m.reactions.map((r, i) => (
             <span key={r.id} className="float-emoji" style={{ left: `${10 + ((i * 37) % 70)}%` }}>
               {r.emoji}
-              <small>{m.profile(r.from)?.name}</small>
+              <small>{r.name}</small>
             </span>
           ))}
         </div>
-        {m.roomPeople().length === 1 && (
+        {count === 1 && (
           <div className="alone">
             <p>You're the only one here.</p>
-            <button
-              className="btn sm"
-              onClick={async () => {
-                if (await copy(link)) setToast("Invite link copied.");
-              }}
-            >
+            <button className="btn sm" onClick={async () => (await copy(link)) && setToast("Invite link copied.")}>
               <Icon name="copy" size={14} /> Copy invite link
             </button>
           </div>
+        )}
+        {m.reconnecting && <div className="banner">Reconnecting…</div>}
+        {m.audioBlocked && (
+          <button className="banner clickable" onClick={() => m.startAudio()}>
+            🔇 Click to turn on meeting audio
+          </button>
         )}
         {toast && <div className="toast">{toast}</div>}
       </main>
@@ -387,24 +396,18 @@ function InMeeting({ m, onEnd }: { m: Meeting; onEnd: () => void }) {
       {panel === "polls" && <PollsPanel m={m} onClose={() => setPanel(null)} />}
       {panel === "qa" && <QaPanel m={m} onClose={() => setPanel(null)} />}
       {panel === "rooms" && <BreakoutPanel m={m} onClose={() => setPanel(null)} />}
-      {panel === "ai" && <AiPanel m={m} onClose={() => setPanel(null)} onOpenSettings={() => window.open("#/settings", "_blank")} />}
+      {panel === "ai" && <AiPanel m={m} onClose={() => setPanel(null)} />}
       {panel === "captions" && <CaptionsPanel m={m} onClose={() => setPanel(null)} />}
       {panel === "info" && <InfoPanel m={m} link={link} onClose={() => setPanel(null)} />}
 
       <footer className="toolbar">
         <div className="tb-group">
-          <TbButton on={m.micOn} label={m.micOn ? "Mute" : "Unmute"} icon={m.micOn ? "mic" : "micOff"} danger={!m.micOn} onClick={() => m.setMic(!m.micOn)} />
-          <TbButton on={m.camOn} label={m.camOn ? "Stop video" : "Start video"} icon={m.camOn ? "cam" : "camOff"} danger={!m.camOn} onClick={() => m.setCam(!m.camOn)} />
+          <TbButton label={me?.mic ? "Mute" : "Unmute"} icon={me?.mic ? "mic" : "micOff"} danger={!me?.mic} onClick={() => m.setMic(!me?.mic)} />
+          <TbButton label={me?.cam ? "Stop video" : "Start video"} icon={me?.cam ? "cam" : "camOff"} danger={!me?.cam} onClick={() => m.setCam(!me?.cam)} />
         </div>
         <div className="tb-group center">
-          <TbButton
-            on={!!m.screenStream}
-            label={m.screenStream ? "Stop share" : "Share"}
-            icon="share"
-            accent={!!m.screenStream}
-            onClick={() => (m.screenStream ? m.stopScreenShare() : m.startScreenShare())}
-          />
-          <TbButton label="People" icon="people" badge={waiting || peopleCount} badgeWarn={waiting > 0} onClick={() => togglePanel("people")} active={panel === "people"} />
+          <TbButton label={m.sharing ? "Stop share" : "Share"} icon="share" accent={m.sharing} onClick={() => m.toggleScreenShare()} />
+          <TbButton label="People" icon="people" badge={waiting || count} badgeWarn={waiting > 0} onClick={() => togglePanel("people")} active={panel === "people"} />
           <TbButton label="Chat" icon="chat" badge={m.unread} badgeWarn onClick={() => togglePanel("chat")} active={panel === "chat"} />
           <div className="menu-wrap">
             <TbButton label="React" icon="smile" onClick={() => setEmojiOpen(!emojiOpen)} active={emojiOpen} />
@@ -417,28 +420,25 @@ function InMeeting({ m, onEnd }: { m: Meeting; onEnd: () => void }) {
                     </button>
                   ))}
                 </div>
-                <button onClick={() => m.toggleHand()}>{m.me?.hand ? "Lower hand" : "✋ Raise hand"}</button>
+                <button onClick={() => m.toggleHand()}>{me?.hand ? "Lower hand" : "✋ Raise hand"}</button>
               </div>
             )}
           </div>
-          <TbButton label="Polls" icon="poll" badge={livePolls} badgeWarn onClick={() => togglePanel("polls")} active={panel === "polls"} />
-          <TbButton label="Q&A" icon="qa" badge={m.canModerate ? openQ : 0} onClick={() => togglePanel("qa")} active={panel === "qa"} />
-          {(m.canModerate || b.open) && <TbButton label="Rooms" icon="rooms" onClick={() => togglePanel("rooms")} active={panel === "rooms"} />}
+          <TbButton label="Polls" icon="poll" dot={m.engageBadge.polls} onClick={() => togglePanel("polls")} active={panel === "polls"} />
+          <TbButton label="Q&A" icon="qa" dot={m.engageBadge.questions} onClick={() => togglePanel("qa")} active={panel === "qa"} />
+          {(m.canModerate || b?.open) && <TbButton label="Rooms" icon="rooms" onClick={() => togglePanel("rooms")} active={panel === "rooms"} />}
           <div className="menu-wrap">
             <TbButton label="More" icon="more" onClick={() => setMoreOpen(!moreOpen)} active={moreOpen} />
             {moreOpen && (
               <div className="menu up" onClick={() => setMoreOpen(false)}>
                 <button onClick={() => togglePanel("ai")}>
-                  <Icon name="ai" size={16} /> KlauzMeet AI
+                  <Icon name="ai" size={16} /> Klauz AI
                 </button>
                 <button onClick={() => togglePanel("captions")}>
                   <Icon name="cc" size={16} /> Captions & transcript
                 </button>
                 <button onClick={toggleRecord}>
                   <Icon name="record" size={16} /> {rec ? "Stop recording" : "Record to this device"}
-                </button>
-                <button onClick={() => (m.screenStream ? m.stopScreenShare() : m.startScreenShare(true))}>
-                  <Icon name="share" size={16} /> Share screen with sound
                 </button>
                 <button onClick={() => togglePanel("info")}>
                   <Icon name="link" size={16} /> Invite & meeting info
@@ -459,7 +459,17 @@ function InMeeting({ m, onEnd }: { m: Meeting; onEnd: () => void }) {
             </button>
             {leaveOpen && (
               <div className="menu up right">
-                <button className="danger" onClick={() => confirm("End the meeting for everyone?") && endAll()}>
+                <button
+                  className="danger"
+                  onClick={async () => {
+                    if (!confirm("End the meeting for everyone?")) return;
+                    await finishRecording();
+                    await m.host("end");
+                    await m.leave(false);
+                    m.phase = "ended";
+                    onEnd();
+                  }}
+                >
                   End meeting for all
                 </button>
                 <button onClick={() => void leaveNow()}>Leave meeting</button>
@@ -471,48 +481,19 @@ function InMeeting({ m, onEnd }: { m: Meeting; onEnd: () => void }) {
     </div>
   );
 
-  async function finishRecording() {
-    if (rec) {
-      const { blob, ext } = await rec.stop();
-      downloadBlob(`klauzmeet-recording.${ext}`, blob);
-    }
-  }
   async function leaveNow() {
     await finishRecording();
     await m.leave();
   }
-  async function endAll() {
-    await finishRecording();
-    await m.endForAll();
-  }
 }
 
-function TbButton({
-  label,
-  icon,
-  onClick,
-  on,
-  danger,
-  accent,
-  active,
-  badge,
-  badgeWarn,
-}: {
-  label: string;
-  icon: Parameters<typeof Icon>[0]["name"];
-  onClick: () => void;
-  on?: boolean;
-  danger?: boolean;
-  accent?: boolean;
-  active?: boolean;
-  badge?: number;
-  badgeWarn?: boolean;
-}) {
+function TbButton({ label, icon, onClick, danger, accent, active, badge, badgeWarn, dot }: { label: string; icon: Parameters<typeof Icon>[0]["name"]; onClick: () => void; danger?: boolean; accent?: boolean; active?: boolean; badge?: number; badgeWarn?: boolean; dot?: boolean }) {
   return (
-    <button className={`tb ${danger ? "danger" : ""} ${accent ? "accent" : ""} ${active ? "active" : ""}`} onClick={onClick} aria-pressed={on}>
+    <button className={`tb ${danger ? "danger" : ""} ${accent ? "accent" : ""} ${active ? "active" : ""}`} onClick={onClick}>
       <span className="tb-ic">
         <Icon name={icon} />
-        {!!badge && <span className={`badge ${badgeWarn ? "warn" : ""}`}>{badge}</span>}
+        {!!badge && <span className={`badge ${badgeWarn ? "warn" : ""}`}>{badge > 999 ? "999+" : badge}</span>}
+        {dot && !badge && <span className="badge warn dot" />}
       </span>
       <span className="tb-label">{label}</span>
     </button>
@@ -522,9 +503,10 @@ function TbButton({
 function InfoPanel({ m, link, onClose }: { m: Meeting; link: string; onClose: () => void }) {
   useMeeting(m);
   const [copied, setCopied] = useState("");
-  const pass = m.passcode;
-  const invite = inviteText(m.settings.title, null, link, prettyId(m.roomId), pass);
-  const [title, setTitle] = useState(m.settings.title);
+  const s = m.state;
+  const invite = inviteText(s?.title ?? "KlauzMeet meeting", null, link, prettyId(m.meetingId), m.passcode || undefined);
+  const [title, setTitle] = useState(s?.title ?? "");
+  const host = m.allPeople().find((p) => p.role === "host");
   return (
     <aside className="panel">
       <header className="panel-head">
@@ -537,24 +519,24 @@ function InfoPanel({ m, link, onClose }: { m: Meeting; link: string; onClose: ()
         {m.canModerate ? (
           <label>
             Topic
-            <input value={title} onChange={(e) => setTitle(e.target.value)} onBlur={() => title.trim() && m.updateSettings({ title: title.trim() })} />
+            <input value={title} onChange={(e) => setTitle(e.target.value)} onBlur={() => title.trim() && title !== s?.title && m.host("settings", { settings: { title: title.trim() } })} />
           </label>
         ) : (
-          <h3>{m.settings.title}</h3>
+          <h3>{s?.title}</h3>
         )}
         <dl className="info">
           <dt>Meeting ID</dt>
-          <dd className="mono">{prettyId(m.roomId)}</dd>
-          {pass && (
+          <dd className="mono">{prettyId(m.meetingId)}</dd>
+          {m.passcode && (
             <>
               <dt>Passcode</dt>
-              <dd className="mono">{pass}</dd>
+              <dd className="mono">{m.passcode}</dd>
             </>
           )}
           <dt>Host</dt>
-          <dd>{m.people().find((x) => m.isHostUser(x.userId))?.p.name ?? "Not here yet"}</dd>
-          <dt>Encryption</dt>
-          <dd>End-to-end (direct peer-to-peer)</dd>
+          <dd>{host?.name ?? "Not here right now"}</dd>
+          <dt>Your role</dt>
+          <dd>{m.myRole === "host" ? "Host" : m.myRole === "cohost" ? "Co-host" : "Participant"}</dd>
         </dl>
         <div className="stack">
           <button className="btn full" onClick={async () => (await copy(link)) && setCopied("link")}>
@@ -566,48 +548,38 @@ function InfoPanel({ m, link, onClose }: { m: Meeting; link: string; onClose: ()
           <a className="btn full" href={`https://wa.me/?text=${encodeURIComponent(invite)}`} target="_blank" rel="noopener noreferrer">
             Share on WhatsApp
           </a>
-          <a className="btn full" href={`mailto:?subject=${encodeURIComponent(m.settings.title)}&body=${encodeURIComponent(invite)}`}>
+          <a className="btn full" href={`mailto:?subject=${encodeURIComponent(s?.title ?? "KlauzMeet")}&body=${encodeURIComponent(invite)}`}>
             Send by email
           </a>
         </div>
-        <Diagnostics m={m} />
-        <p className="muted small">
-          KlauzMeet meetings run directly between browsers, so they work best with up to about 6 people on video (more with cameras off).
-        </p>
+        <ConnectionStats m={m} />
       </div>
     </aside>
   );
 }
 
-function Diagnostics({ m }: { m: Meeting }) {
-  const [, tick] = useState(0);
+function ConnectionStats({ m }: { m: Meeting }) {
+  const [, t] = useState(0);
   useEffect(() => {
-    const t = setInterval(() => tick((x) => x + 1), 1000);
-    return () => clearInterval(t);
+    const i = setInterval(() => t((x) => x + 1), 2000);
+    return () => clearInterval(i);
   }, []);
-  const d = m.diagnostics();
-  const open = d.relays.filter((r) => r.state === "open").length;
+  const room = m.room;
+  const subs = room ? [...room.remoteParticipants.values()].flatMap((p) => [...p.trackPublications.values()].filter((x) => x.isSubscribed)) : [];
+  const video = subs.filter((x) => x.kind === "video").length;
+  const audio = subs.filter((x) => x.kind === "audio").length;
   return (
     <details className="card">
-      <summary>
-        Connection: {open}/{d.relays.length} relays · {d.peers.length} peer{d.peers.length === 1 ? "" : "s"}
-      </summary>
+      <summary>Connection: {m.connected ? (m.reconnecting ? "reconnecting" : "connected") : "offline"}</summary>
       <div className="small mono diag">
-        {d.relays.map((r) => (
-          <div key={r.url}>
-            {r.state === "open" ? "🟢" : r.state === "connecting" ? "🟡" : "🔴"} {r.url.replace("wss://", "")}
-          </div>
-        ))}
-        {d.peers.map((p) => (
-          <div key={p.id}>
-            👤 {p.user}: {p.state}
-          </div>
-        ))}
-        {d.errors.map((e, i) => (
-          <div key={i} className="bad">
-            {e}
-          </div>
-        ))}
+        <div>Quality: {room?.localParticipant.connectionQuality ?? "unknown"}</div>
+        <div>
+          Receiving: {video} video, {audio} audio streams
+        </div>
+        <div>
+          Gallery: page {m.plan.page + 1}/{m.plan.pageCount}, {m.pageSize} per page
+        </div>
+        <div>Room: {m.roomName}</div>
       </div>
     </details>
   );
@@ -631,24 +603,27 @@ function AfterMeeting({ m, onRejoin }: { m: Meeting; onRejoin: () => void }) {
   const [summary, setSummary] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  const hasContent = m.captions.length > 0 || m.chat.length > 0 || m.polls.length > 0;
-  const title = m.settings.title;
-  const reason =
-    m.phase === "removed" ? "You were removed from the meeting." : m.phase === "ended" ? "The host ended the meeting." : "You left the meeting.";
+  const title = m.state?.title ?? "KlauzMeet meeting";
+  const hasContent = m.captions.length > 0 || m.chat.length > 0 || m.polls.length > 0 || m.questions.length > 0;
+  const reason = m.phase === "removed" ? "You were removed from the meeting." : m.phase === "ended" ? "The meeting has ended." : "You left the meeting.";
 
   useEffect(() => {
-    addHistory({ id: m.roomId, title, at: new Date().toISOString() });
+    addHistory({ id: m.meetingId, title, at: new Date().toISOString() });
   }, [m, title]);
 
   const summarize = async () => {
     setBusy(true);
     setErr("");
+    setSummary("");
+    let text = "";
     try {
-      const s = await askClaude(MEETING_SYSTEM, `${record}\n\n---\n${SUMMARY_PROMPT}`, 1500);
-      setSummary(s);
-      addHistory({ id: m.roomId, title, at: new Date().toISOString(), summary: s });
+      await streamAi({ meetingId: m.meetingId, mode: "summary", context: record }, (c) => {
+        text += c;
+        setSummary(text);
+      });
+      addHistory({ id: m.meetingId, title, at: new Date().toISOString(), summary: text });
     } catch (e) {
-      setErr(e instanceof AiError ? e.message : "Something went wrong.");
+      setErr(e instanceof Error ? e.message : "Something went wrong.");
     } finally {
       setBusy(false);
     }
@@ -676,20 +651,18 @@ function AfterMeeting({ m, onRejoin }: { m: Meeting; onRejoin: () => void }) {
               <Icon name="download" size={16} /> Download transcript & chat
             </button>
             <button className="btn primary" onClick={summarize} disabled={busy}>
-              <Icon name="ai" size={16} /> {busy ? "Summarizing…" : "Summarize with KlauzMeet AI"}
+              <Icon name="ai" size={16} /> {busy ? "Summarizing…" : "Summarize with Klauz AI"}
             </button>
           </div>
-          {err && (
-            <p className="bad">
-              {err} <a href="#/settings">Settings</a>
-            </p>
-          )}
+          {err && <p className="bad">{err}</p>}
           {summary && (
             <>
               <Markdown text={summary} />
-              <button className="btn sm" onClick={() => downloadText("klauzmeet-summary.md", `# ${title}\n\n${summary}`)}>
-                Download summary
-              </button>
+              {!busy && (
+                <button className="btn sm" onClick={() => downloadText("klauzmeet-summary.md", `# ${title}\n\n${summary}`)}>
+                  Download summary
+                </button>
+              )}
             </>
           )}
         </section>

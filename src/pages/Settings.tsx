@@ -1,7 +1,7 @@
 import { useState } from "react";
-import { getProfile, getSettings, saveProfile, saveSettings, pickColor, turnServers } from "../lib/storage";
-import { askClaude, AiError } from "../lib/ai";
-import { Toggle } from "../meeting/ui/PeoplePanels";
+import { getProfile, getSettings, saveProfile, saveSettings } from "../lib/storage";
+import { Toggle } from "../components/ui";
+import { useAuth } from "../lib/useAuth";
 
 const LANGS = [
   ["en-US", "English (US)"],
@@ -17,28 +17,33 @@ const LANGS = [
 ];
 
 export function SettingsPage() {
+  const { user, signedIn } = useAuth();
   const [p, setP] = useState(getProfile());
   const [s, setS] = useState(getSettings());
   const [saved, setSaved] = useState(false);
-  const [test, setTest] = useState("");
-  const turnOk = !s.turnJson.trim() || turnServers(s.turnJson).length > 0;
-
   const save = () => {
-    saveProfile({ ...p, color: pickColor(p.name || "x") });
+    saveProfile(p);
     saveSettings(s);
     setSaved(true);
     setTimeout(() => setSaved(false), 2000);
   };
-
   return (
     <div className="page narrow">
       <h1>Settings</h1>
-      <p className="muted">Saved in this browser only. Nothing here is sent to a KlauzMeet server, because there isn't one.</p>
 
       <section className="card stack">
-        <h2>Profile</h2>
+        <h2>Account</h2>
+        {signedIn ? (
+          <p>
+            Signed in as <strong>{user?.email}</strong>. <a href="#/account">Manage account</a>
+          </p>
+        ) : (
+          <p>
+            You're using KlauzMeet as a guest. <a href="#/account">Sign in or create an account</a> to keep host controls on every device.
+          </p>
+        )}
         <label>
-          Display name
+          Display name in meetings
           <input value={p.name} onChange={(e) => setP({ ...p, name: e.target.value })} maxLength={40} />
         </label>
       </section>
@@ -60,78 +65,18 @@ export function SettingsPage() {
       </section>
 
       <section className="card stack">
-        <h2>KlauzMeet AI (Claude)</h2>
+        <h2>Connection</h2>
         <p className="muted small">
-          KlauzMeet AI uses your own Claude API key, from{" "}
-          <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener noreferrer">
-            console.anthropic.com
-          </a>
-          . Usage is billed to your Anthropic account. The key stays in this browser and goes only to Anthropic.
+          KlauzMeet sets up its connection servers automatically, including relays for strict mobile and office networks. Nothing to configure.
         </p>
-        <label>
-          API key
-          <input type="password" value={s.anthropicKey} onChange={(e) => setS({ ...s, anthropicKey: e.target.value.trim() })} placeholder="sk-ant-…" autoComplete="off" />
-        </label>
-        <label>
-          Model
-          <input value={s.aiModel} onChange={(e) => setS({ ...s, aiModel: e.target.value.trim() })} />
-        </label>
-        <div className="row gap-s">
-          <button
-            className="btn sm"
-            disabled={!s.anthropicKey}
-            onClick={async () => {
-              saveSettings(s);
-              setTest("Testing…");
-              try {
-                await askClaude("Reply with exactly: OK", "Test", 10);
-                setTest("✅ Key works.");
-              } catch (e) {
-                setTest(`❌ ${e instanceof AiError ? e.message : "Failed."}`);
-              }
-            }}
-          >
-            Test key
-          </button>
-          <span className="small">{test}</span>
-        </div>
+        <a className="btn" href="#/selftest">
+          Run a connection test
+        </a>
       </section>
 
       <section className="card stack">
-        <h2>Connection (TURN server)</h2>
-        <p className="muted small">
-          Most calls connect directly. On strict networks (some offices, schools and mobile carriers) people may not see or hear each
-          other. A TURN server relays the call to fix that. You can get free TURN credentials from{" "}
-          <a href="https://www.metered.ca/tools/openrelay/" target="_blank" rel="noopener noreferrer">
-            Open Relay (Metered)
-          </a>{" "}
-          and paste their "ICE servers" array here. Everyone in the call benefits when at least one side has it.
-        </p>
-        <textarea
-          rows={5}
-          className="mono"
-          value={s.turnJson}
-          onChange={(e) => setS({ ...s, turnJson: e.target.value })}
-          placeholder='[{"urls":"turn:global.relay.metered.ca:80","username":"…","credential":"…"}]'
-        />
-        {!turnOk && <p className="bad small">That doesn't look like a valid ICE servers array.</p>}
-        <label>
-          Custom relays (advanced, optional)
-          <textarea
-            rows={2}
-            className="mono"
-            value={s.relays}
-            onChange={(e) => setS({ ...s, relays: e.target.value })}
-            placeholder="wss://relay.example.com"
-          />
-        </label>
-        <p className="muted small">
-          Relays only introduce browsers to each other; calls still go directly between people. Leave empty to use the public
-          relays. If you set your own, they're added to your invite links so guests use them too.
-        </p>
-        <a href="#/selftest" className="small">
-          Run a connection test →
-        </a>
+        <h2>Klauz AI</h2>
+        <p className="muted small">Klauz AI works out of the box in every meeting. There's a fair-use daily allowance, which is larger when you're signed in.</p>
       </section>
 
       <div className="row gap-s">

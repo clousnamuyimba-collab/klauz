@@ -1,36 +1,45 @@
 import { useEffect, useState } from "react";
-import { getHistory, getMeetings, getProfile, type ScheduledMeeting } from "../lib/storage";
-import { joinLink, parseJoinInput, prettyId, randomCode, roomIdFor } from "../lib/ids";
-import { getMyUserId } from "../meeting/identity";
+import { getHistory, getProfile } from "../lib/storage";
+import { parseJoinInput, prettyId } from "../lib/ids";
+import { backendConfigured } from "../lib/backend";
+import { createMeeting, listMyMeetings, type MeetingSummary } from "../lib/meetings";
 import { Icon } from "../meeting/ui/common";
-import { Markdown } from "../meeting/ui/AiPanels";
-
-export async function newRoomId() {
-  return roomIdFor(randomCode(10), await getMyUserId());
-}
+import { Markdown } from "../components/ui";
+import { meetingHref } from "./Schedule";
 
 export function Home() {
   const [code, setCode] = useState("");
   const [err, setErr] = useState("");
-  const [upcoming, setUpcoming] = useState<ScheduledMeeting[]>([]);
-  const name = getProfile().name;
+  const [busy, setBusy] = useState(false);
+  const [upcoming, setUpcoming] = useState<MeetingSummary[]>([]);
   const history = getHistory().slice(0, 5);
 
   useEffect(() => {
+    if (!backendConfigured) return;
     const now = Date.now();
-    setUpcoming(getMeetings().filter((m) => new Date(m.start).getTime() + m.durationMin * 60_000 > now).slice(0, 4));
+    listMyMeetings()
+      .then((all) => setUpcoming(all.filter((m) => m.starts_at && new Date(m.starts_at).getTime() + m.duration_min * 60_000 > now).slice(0, 4)))
+      .catch(() => {});
   }, []);
 
   const startNow = async () => {
-    const id = await newRoomId();
-    location.hash = `#/j/${encodeURIComponent(id)}?title=${encodeURIComponent(name ? `${name}'s meeting` : "Instant meeting")}`;
+    setBusy(true);
+    setErr("");
+    try {
+      const name = getProfile().name;
+      const m = await createMeeting({ title: name ? `${name}'s meeting` : "Instant meeting" });
+      location.hash = `#/j/${m.id}`;
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Couldn't start a meeting.");
+    } finally {
+      setBusy(false);
+    }
   };
   const join = (e: React.FormEvent) => {
     e.preventDefault();
     const p = parseJoinInput(code);
-    if (!p) return setErr("Paste the full invite link you were sent.");
-    const qs = new URLSearchParams({ ...(p.passcode ? { pwd: p.passcode } : {}), ...(p.relays ? { r: p.relays } : {}) }).toString();
-    location.hash = `#/j/${encodeURIComponent(p.roomId)}${qs ? "?" + qs : ""}`;
+    if (!p) return setErr("Paste the invite link or the 10-character meeting ID.");
+    location.hash = `#/j/${p.meetingId}${p.passcode ? `?pwd=${encodeURIComponent(p.passcode)}` : ""}`;
   };
 
   return (
@@ -43,14 +52,14 @@ export function Home() {
             Video meetings, right in your browser.
           </h1>
           <p className="lead">
-            KlauzMeet is free. There's no sign-up and nothing to download. Calls go straight between the people in them,
-            with screen sharing, chat, polls, Q&A, breakout rooms, recording and AI notes built in.
+            Free to join, nothing to download. Meetings of up to 1,000 people with screen sharing, chat, polls, Q&A, breakout rooms, recording and
+            Klauz AI notes. Anyone can start a meeting and be the host.
           </p>
         </div>
         <div className="hero-actions">
-          <button className="tile-action primary" onClick={startNow}>
+          <button className="tile-action primary" onClick={startNow} disabled={busy}>
             <Icon name="cam" size={28} />
-            <span>New meeting</span>
+            <span>{busy ? "Starting…" : "New meeting"}</span>
             <small>Start one now</small>
           </button>
           <a className="tile-action" href="#/schedule">
@@ -64,9 +73,9 @@ export function Home() {
             <small>Let people book you</small>
           </a>
           <form className="join-box" onSubmit={join}>
-            <label htmlFor="join">Join with an invite link</label>
+            <label htmlFor="join">Join a meeting</label>
             <div className="row gap-s">
-              <input id="join" value={code} onChange={(e) => (setCode(e.target.value), setErr(""))} placeholder="Paste invite link" />
+              <input id="join" value={code} onChange={(e) => (setCode(e.target.value), setErr(""))} placeholder="Invite link or meeting ID" />
               <button className="btn primary">Join</button>
             </div>
             {err && <p className="bad small">{err}</p>}
@@ -82,9 +91,9 @@ export function Home() {
           </div>
           <div className="cards">
             {upcoming.map((m) => (
-              <a key={m.id} className="card link-card" href={`#/j/${encodeURIComponent(m.id)}?${new URLSearchParams({ ...(m.passcode ? { pwd: m.passcode } : {}), ...(m.waitingRoom ? { wr: "1" } : {}), title: m.title })}`}>
+              <a key={m.id} className="card link-card" href={meetingHref(m)}>
                 <strong>{m.title}</strong>
-                <span className="muted">{new Date(m.start).toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</span>
+                <span className="muted">{new Date(m.starts_at!).toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</span>
                 <span className="muted small">ID {prettyId(m.id)}</span>
               </a>
             ))}
@@ -102,7 +111,7 @@ export function Home() {
                   <strong>{h.title}</strong> <span className="muted">· {new Date(h.at).toLocaleString()}</span>
                 </summary>
                 {h.summary ? <Markdown text={h.summary} /> : <p className="muted">No AI summary saved for this meeting.</p>}
-                <a href={joinLink(h.id)} className="small">
+                <a href={`#/j/${h.id}`} className="small">
                   Open this meeting again
                 </a>
               </details>
@@ -113,15 +122,15 @@ export function Home() {
 
       <section className="features">
         {[
-          ["cam", "HD video & speaker view", "Gallery or speaker layout, pin and spotlight, live speaking indicator."],
+          ["people", "Up to 1,000 people", "Paginated gallery and active-speaker view. Everyone hears everyone, video loads only for what's on screen."],
           ["share", "Screen sharing", "Share a window, tab or whole screen, with computer sound."],
-          ["shield", "Host controls", "Waiting room, passcodes, lock, mute all, remove, co-hosts, suspend activities."],
-          ["poll", "Polls & quizzes", "Live polls, graded quizzes, shared results."],
+          ["shield", "Real host controls", "Waiting room, lock, mute all, remove, co-hosts, hand over host. Enforced by the server."],
+          ["poll", "Polls & quizzes", "Live polls and graded quizzes, results shared when you choose."],
           ["qa", "Moderated Q&A", "Upvotes, answer live or in writing, private answers."],
-          ["rooms", "Breakout rooms", "Auto, manual or self-select, with timers and broadcast."],
-          ["cc", "Live captions", "Shared, searchable transcript you can download."],
-          ["ai", "KlauzMeet AI", "Catch me up, action items and summaries, powered by Claude."],
-          ["record", "Recording", "Save the whole meeting to your device."],
+          ["rooms", "Breakout rooms", "Up to 50 rooms, automatic or self-select, timers and broadcasts."],
+          ["cc", "Live captions", "Shared transcript you can download."],
+          ["ai", "Klauz AI", "Catch me up, action items, live notes and summaries. Works out of the box."],
+          ["record", "Recording", "Save the meeting to your device."],
         ].map(([ic, t, d]) => (
           <div key={t} className="feature">
             <Icon name={ic as "cam"} size={22} />

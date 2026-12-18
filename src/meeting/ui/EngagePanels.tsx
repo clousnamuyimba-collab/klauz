@@ -1,74 +1,77 @@
-import { useState } from "react";
-import type { Meeting, Poll } from "../engine";
+import { useEffect, useState } from "react";
+import type { Meeting, PollView } from "../engine";
 import { Icon, Panel, useMeeting } from "./common";
 import { Toggle } from "./PeoplePanels";
 
-const newId = () => crypto.randomUUID().slice(0, 8);
+type Draft = { id?: string; question: string; options: string[]; multi: boolean; quiz: boolean; correct: number[]; anonymous: boolean };
+
+function useErr(m: Meeting) {
+  return async (fn: () => Promise<unknown>) => {
+    try {
+      await fn();
+    } catch (e) {
+      m.say(e instanceof Error ? e.message : "That didn't work.");
+    }
+  };
+}
 
 // ---------------- Polls & quizzes ----------------
 
 export function PollsPanel({ m, onClose }: { m: Meeting; onClose: () => void }) {
   useMeeting(m);
-  const [editing, setEditing] = useState<Poll | null>(null);
+  const [editing, setEditing] = useState<Draft | null>(null);
+  const run = useErr(m);
+  useEffect(() => {
+    m.pollsPanelOpen = true;
+    m.engageBadge.polls = false;
+    void m.refreshEngage();
+    return () => {
+      m.pollsPanelOpen = false;
+    };
+  }, [m]);
   const mod = m.canModerate;
-  const polls = m.polls.filter((p) => mod || p.status !== "draft");
 
   if (editing) return <PollEditor m={m} initial={editing} onDone={() => setEditing(null)} onClose={onClose} />;
-
   return (
     <Panel
       title="Polls & quizzes"
       onClose={onClose}
       actions={
         mod && (
-          <button
-            className="btn sm primary"
-            onClick={() =>
-              setEditing({
-                id: newId(),
-                question: "",
-                options: ["", ""],
-                multi: false,
-                quiz: false,
-                correct: [],
-                status: "draft",
-                shared: false,
-                anonymous: false,
-              })
-            }
-          >
+          <button className="btn sm primary" onClick={() => setEditing({ question: "", options: ["", ""], multi: false, quiz: false, correct: [], anonymous: false })}>
             <Icon name="plus" size={14} /> New
           </button>
         )
       }
     >
-      {polls.length === 0 && <p className="muted center">{mod ? "Create a poll or quiz to ask everyone a question." : "No polls yet."}</p>}
-      {[...polls].reverse().map((p) => (
-        <PollCard key={p.id} m={m} p={p} onEdit={() => setEditing(p)} />
+      {m.polls.length === 0 && <p className="muted center">{mod ? "Create a poll or quiz to ask everyone a question." : "No polls yet."}</p>}
+      {[...m.polls].reverse().map((p) => (
+        <PollCard key={p.id} m={m} p={p} run={run} onEdit={() => setEditing({ ...p, correct: p.correct ?? [] })} />
       ))}
     </Panel>
   );
 }
 
-function PollCard({ m, p, onEdit }: { m: Meeting; p: Poll; onEdit: () => void }) {
+function PollCard({ m, p, run, onEdit }: { m: Meeting; p: PollView; run: (f: () => Promise<unknown>) => Promise<void>; onEdit: () => void }) {
   const mod = m.canModerate;
-  const mine = m.myAnswer(p.id);
-  const [pick, setPick] = useState<number[]>(mine ?? []);
-  const r = m.pollResults(p);
-  const showResults = mod || p.shared;
-  const answered = !!mine?.length;
+  const [pick, setPick] = useState<number[]>(p.myAnswer ?? []);
+  const answered = !!p.myAnswer?.length;
+  const save = (patch: Partial<PollView>) =>
+    run(() => m.engage("pollSave", { poll: { id: p.id, question: p.question, options: p.options, multi: p.multi, quiz: p.quiz, correct: p.correct ?? [], anonymous: p.anonymous, status: p.status, shared: p.shared, ...patch } }));
   return (
     <section className="card">
       <div className="row between">
-        <span className={`tag ${p.status}`}>{p.quiz ? "Quiz" : "Poll"} · {p.status === "open" ? "Live" : p.status === "closed" ? "Ended" : "Draft"}</span>
-        <span className="muted">{r.total} answered</span>
+        <span className={`tag ${p.status}`}>
+          {p.quiz ? "Quiz" : "Poll"} · {p.status === "open" ? "Live" : p.status === "closed" ? "Ended" : "Draft"}
+        </span>
+        <span className="muted">{p.total} answered</span>
       </div>
       <h3>{p.question}</h3>
       {p.status === "open" && !answered && !mod && (
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            if (pick.length) void m.answerPoll(p.id, pick);
+            if (pick.length) void run(() => m.engage("pollAnswer", { pollId: p.id, choice: pick }));
           }}
         >
           {p.options.map((o, i) => (
@@ -87,45 +90,30 @@ function PollCard({ m, p, onEdit }: { m: Meeting; p: Poll; onEdit: () => void })
           </button>
         </form>
       )}
-      {answered && !mod && !showResults && <p className="muted">Thanks, your answer is in.</p>}
-      {showResults && (
+      {answered && !p.counts && <p className="muted">Thanks, your answer is in.</p>}
+      {p.counts && (
         <div className="results">
           {p.options.map((o, i) => {
-            const pct = r.total ? Math.round((r.counts[i] / r.total) * 100) : 0;
-            const correct = p.quiz && p.correct.includes(i);
+            const pct = p.total ? Math.round((p.counts![i] / p.total) * 100) : 0;
+            const correct = !!p.correct?.includes(i);
             return (
-              <div key={i} className={`bar ${correct ? "correct" : ""} ${mine?.includes(i) ? "picked" : ""}`}>
+              <div key={i} className={`bar ${correct ? "correct" : ""} ${p.myAnswer?.includes(i) ? "picked" : ""}`}>
                 <div className="bar-fill" style={{ width: `${pct}%` }} />
                 <span>
                   {correct && "✓ "}
                   {o}
                 </span>
                 <span>
-                  {pct}% ({r.counts[i]})
+                  {pct}% ({p.counts![i]})
                 </span>
               </div>
             );
           })}
-          {p.quiz && answered && p.shared && (
-            <p className={r.voters.find((v) => v.userId === m.selfUserId)?.correct ? "ok" : "bad"}>
-              {r.voters.find((v) => v.userId === m.selfUserId)?.correct ? "You got it right 🎉" : "Not quite this time."}
-            </p>
-          )}
-          {mod && p.quiz && r.total > 0 && (
+          {p.myCorrect !== null && <p className={p.myCorrect ? "ok" : "bad"}>{p.myCorrect ? "You got it right 🎉" : "Not quite this time."}</p>}
+          {mod && p.correctCount !== null && (
             <p className="muted">
-              Correct: {r.voters.filter((v) => v.correct).length} of {r.total}
-              {!p.anonymous && ` (${r.voters.filter((v) => v.correct).map((v) => v.name).join(", ") || "nobody yet"})`}
+              Correct: {p.correctCount} of {p.total}
             </p>
-          )}
-          {mod && !p.anonymous && p.quiz === false && r.voters.length > 0 && (
-            <details>
-              <summary>Who answered what</summary>
-              {r.voters.map((v) => (
-                <div key={v.userId} className="muted">
-                  {v.name}: {v.choice.map((i) => p.options[i]).join(", ")}
-                </div>
-              ))}
-            </details>
           )}
         </div>
       )}
@@ -133,7 +121,7 @@ function PollCard({ m, p, onEdit }: { m: Meeting; p: Poll; onEdit: () => void })
         <div className="row gap-s wrap">
           {p.status === "draft" && (
             <>
-              <button className="btn sm primary" onClick={() => m.savePoll({ ...p, status: "open" })}>
+              <button className="btn sm primary" onClick={() => save({ status: "open" })}>
                 Launch
               </button>
               <button className="btn sm" onClick={onEdit}>
@@ -142,21 +130,21 @@ function PollCard({ m, p, onEdit }: { m: Meeting; p: Poll; onEdit: () => void })
             </>
           )}
           {p.status === "open" && (
-            <button className="btn sm" onClick={() => m.savePoll({ ...p, status: "closed" })}>
+            <button className="btn sm" onClick={() => save({ status: "closed" })}>
               End poll
             </button>
           )}
           {p.status === "closed" && (
-            <button className="btn sm" onClick={() => m.savePoll({ ...p, status: "open" })}>
+            <button className="btn sm" onClick={() => save({ status: "open" })}>
               Re-open
             </button>
           )}
           {p.status !== "draft" && (
-            <button className="btn sm" onClick={() => m.savePoll({ ...p, shared: !p.shared })}>
+            <button className="btn sm" onClick={() => save({ shared: !p.shared })}>
               {p.shared ? "Stop sharing results" : "Share results"}
             </button>
           )}
-          <button className="btn sm ghost" onClick={() => confirm("Delete this poll?") && m.deletePoll(p.id)}>
+          <button className="btn sm ghost" onClick={() => confirm("Delete this poll?") && run(() => m.engage("pollDelete", { pollId: p.id }))}>
             Delete
           </button>
         </div>
@@ -165,17 +153,25 @@ function PollCard({ m, p, onEdit }: { m: Meeting; p: Poll; onEdit: () => void })
   );
 }
 
-function PollEditor({ m, initial, onDone, onClose }: { m: Meeting; initial: Poll; onDone: () => void; onClose: () => void }) {
-  const [p, setP] = useState<Poll>(initial);
+function PollEditor({ m, initial, onDone, onClose }: { m: Meeting; initial: Draft; onDone: () => void; onClose: () => void }) {
+  const [p, setP] = useState<Draft>(initial);
+  const [busy, setBusy] = useState(false);
   const valid = p.question.trim() && p.options.filter((o) => o.trim()).length >= 2 && (!p.quiz || p.correct.length > 0);
-  const save = async (status: Poll["status"]) => {
-    const options = p.options.map((o) => o.trim()).filter(Boolean);
-    const correct = p.correct.filter((i) => i < options.length);
-    await m.savePoll({ ...p, question: p.question.trim(), options, correct, status });
-    onDone();
+  const save = async (status: "draft" | "open") => {
+    setBusy(true);
+    try {
+      const keep = p.options.map((o, i) => ({ o: o.trim(), i })).filter((x) => x.o);
+      const correct = p.correct.map((c) => keep.findIndex((k) => k.i === c)).filter((c) => c >= 0);
+      await m.engage("pollSave", { poll: { ...p, options: keep.map((k) => k.o), correct, status } });
+      onDone();
+    } catch (e) {
+      m.say(e instanceof Error ? e.message : "Couldn't save the poll.");
+    } finally {
+      setBusy(false);
+    }
   };
   return (
-    <Panel title={initial.question ? "Edit poll" : "New poll"} onClose={onClose}>
+    <Panel title={initial.id ? "Edit poll" : "New poll"} onClose={onClose}>
       <label>
         Question
         <input value={p.question} onChange={(e) => setP({ ...p, question: e.target.value })} autoFocus maxLength={300} />
@@ -188,12 +184,7 @@ function PollEditor({ m, initial, onDone, onClose }: { m: Meeting; initial: Poll
                 type={p.multi ? "checkbox" : "radio"}
                 title="Correct answer"
                 checked={p.correct.includes(i)}
-                onChange={() =>
-                  setP({
-                    ...p,
-                    correct: p.multi ? (p.correct.includes(i) ? p.correct.filter((x) => x !== i) : [...p.correct, i]) : [i],
-                  })
-                }
+                onChange={() => setP({ ...p, correct: p.multi ? (p.correct.includes(i) ? p.correct.filter((x) => x !== i) : [...p.correct, i]) : [i] })}
               />
             )}
             <input
@@ -206,13 +197,7 @@ function PollEditor({ m, initial, onDone, onClose }: { m: Meeting; initial: Poll
             {p.options.length > 2 && (
               <button
                 className="icon-btn"
-                onClick={() =>
-                  setP({
-                    ...p,
-                    options: p.options.filter((_, j) => j !== i),
-                    correct: p.correct.filter((x) => x !== i).map((x) => (x > i ? x - 1 : x)),
-                  })
-                }
+                onClick={() => setP({ ...p, options: p.options.filter((_, j) => j !== i), correct: p.correct.filter((x) => x !== i).map((x) => (x > i ? x - 1 : x)) })}
                 aria-label="Remove option"
               >
                 <Icon name="close" size={16} />
@@ -231,10 +216,10 @@ function PollEditor({ m, initial, onDone, onClose }: { m: Meeting; initial: Poll
       <Toggle label="Anonymous" on={p.anonymous} onChange={() => setP({ ...p, anonymous: !p.anonymous })} />
       {p.quiz && !p.correct.length && <p className="muted">Tick the correct answer(s) next to the options.</p>}
       <div className="row gap-s">
-        <button className="btn primary" disabled={!valid} onClick={() => save("open")}>
+        <button className="btn primary" disabled={!valid || busy} onClick={() => save("open")}>
           Launch now
         </button>
-        <button className="btn" disabled={!valid} onClick={() => save("draft")}>
+        <button className="btn" disabled={!valid || busy} onClick={() => save("draft")}>
           Save draft
         </button>
         <button className="btn ghost" onClick={onDone}>
@@ -255,8 +240,18 @@ export function QaPanel({ m, onClose }: { m: Meeting; onClose: () => void }) {
   const [typing, setTyping] = useState<string | null>(null);
   const [answer, setAnswer] = useState("");
   const [priv, setPriv] = useState(false);
+  const run = useErr(m);
+  useEffect(() => {
+    m.qaPanelOpen = true;
+    m.engageBadge.questions = false;
+    void m.refreshEngage();
+    return () => {
+      m.qaPanelOpen = false;
+    };
+  }, [m]);
   const mod = m.canModerate;
-  const qs = m.questions().filter((q) => (tab === "open" ? !q.meta.answered && !q.meta.dismissed : q.meta.answered || q.meta.dismissed));
+  const qs = m.questions.filter((q) => (tab === "open" ? !q.answered && !q.dismissed : q.answered || q.dismissed));
+  const upd = (id: string, patch: Record<string, unknown>) => run(() => m.engage("qUpdate", { questionId: id, patch }));
   return (
     <Panel title="Q&A" onClose={onClose}>
       <div className="tabs">
@@ -269,45 +264,46 @@ export function QaPanel({ m, onClose }: { m: Meeting; onClose: () => void }) {
       </div>
       {qs.length === 0 && <p className="muted center">{tab === "open" ? "No open questions." : "Nothing answered yet."}</p>}
       {qs.map((q) => (
-        <section key={q.key} className={`card question ${q.meta.live ? "live" : ""}`}>
+        <section key={q.id} className={`card question ${q.live ? "live" : ""}`}>
           <div className="row between">
             <strong>{q.name}</strong>
-            <button className={`vote ${q.voted ? "on" : ""}`} onClick={() => m.vote(q.key)} disabled={q.from === m.selfUserId}>
+            <button className={`vote ${q.voted ? "on" : ""}`} onClick={() => run(() => m.engage("vote", { questionId: q.id }))} disabled={q.mine}>
               ▲ {q.votes}
             </button>
           </div>
           <p>{q.text}</p>
-          {q.meta.live && <span className="tag open">Being answered live</span>}
-          {q.meta.answer && (
+          {q.live && <span className="tag open">Being answered live</span>}
+          {q.answer && (
             <div className="answer">
-              <strong>Answer:</strong> {q.meta.answer}
+              <strong>Answer:</strong> {q.answer}
             </div>
           )}
           {mod && tab === "open" && (
             <div className="row gap-s wrap">
-              <button className="btn sm" onClick={() => m.setQa(q.key, { live: !q.meta.live })}>
-                {q.meta.live ? "Done answering" : "Answer live"}
+              <button className="btn sm" onClick={() => upd(q.id, { live: !q.live })}>
+                {q.live ? "Done answering" : "Answer live"}
               </button>
-              <button className="btn sm" onClick={() => setTyping(typing === q.key ? null : q.key)}>
+              <button className="btn sm" onClick={() => setTyping(typing === q.id ? null : q.id)}>
                 Type answer
               </button>
-              {q.meta.live && (
-                <button className="btn sm primary" onClick={() => m.setQa(q.key, { live: false, answered: true })}>
+              {q.live && (
+                <button className="btn sm primary" onClick={() => upd(q.id, { live: false, answered: true })}>
                   Mark answered
                 </button>
               )}
-              <button className="btn sm ghost" onClick={() => m.setQa(q.key, { dismissed: true })}>
+              <button className="btn sm ghost" onClick={() => upd(q.id, { dismissed: true })}>
                 Dismiss
               </button>
             </div>
           )}
-          {typing === q.key && (
+          {typing === q.id && (
             <form
               onSubmit={(e) => {
                 e.preventDefault();
                 if (!answer.trim()) return;
-                if (priv) void m.answerPrivately(q.key, answer.trim());
-                else void m.setQa(q.key, { answer: answer.trim(), answered: true, live: false });
+                void run(() =>
+                  priv ? m.engage("qAnswerPrivate", { questionId: q.id, text: answer.trim() }) : m.engage("qUpdate", { questionId: q.id, patch: { answer: answer.trim(), answered: true, live: false } }),
+                );
                 setAnswer("");
                 setTyping(null);
               }}
@@ -325,7 +321,7 @@ export function QaPanel({ m, onClose }: { m: Meeting; onClose: () => void }) {
         className="chat-form"
         onSubmit={(e) => {
           e.preventDefault();
-          void m.ask(text, anon);
+          if (text.trim()) void run(() => m.engage("ask", { text, anonymous: anon }));
           setText("");
         }}
       >
@@ -347,16 +343,31 @@ export function QaPanel({ m, onClose }: { m: Meeting; onClose: () => void }) {
 
 export function BreakoutPanel({ m, onClose }: { m: Meeting; onClose: () => void }) {
   useMeeting(m);
-  const b = m.breakouts;
+  const b = m.state?.breakout;
   const mod = m.canModerate;
-  const [count, setCount] = useState(2);
-  const [mode, setMode] = useState<"auto" | "manual" | "self">("auto");
+  const [count, setCount] = useState(4);
+  const [mode, setMode] = useState<"auto" | "self">("auto");
   const [minutes, setMinutes] = useState(10);
-  const [assign, setAssign] = useState<Record<string, number>>({});
   const [msg, setMsg] = useState("");
-  const people = m.people().filter((x) => m.isAdmitted(x.userId) && !m.isPrivileged(x.userId));
-  const left = b.endsAt ? Math.max(0, Math.round((b.endsAt - Date.now()) / 1000)) : 0;
+  const [status, setStatus] = useState<Record<string, { name: string; identity: string; userId: string }[]> | null>(null);
+  const left = b?.endsAt ? Math.max(0, Math.round((b.endsAt - Date.now()) / 1000)) : 0;
 
+  useEffect(() => {
+    if (!mod || !b?.open) return;
+    let stop = false;
+    const load = async () => {
+      const r = await m.host("roomsStatus");
+      if (!stop && r) setStatus(r.rooms as typeof status);
+    };
+    void load();
+    const t = setInterval(load, 5000);
+    return () => {
+      stop = true;
+      clearInterval(t);
+    };
+  }, [mod, b?.open, m]);
+
+  if (!b) return null;
   if (!mod) {
     return (
       <Panel title="Breakout rooms" onClose={onClose}>
@@ -365,23 +376,21 @@ export function BreakoutPanel({ m, onClose }: { m: Meeting; onClose: () => void 
           <>
             {b.endsAt > 0 && <p className="muted">Rooms close in {fmtLeft(left)}</p>}
             {b.rooms.map((r, i) => (
-              <section key={i} className={`card row between ${m.myRoom === i ? "current" : ""}`}>
-                <span>
-                  {r} · {m.people().filter((x) => x.p.room === i).length} people
-                </span>
-                {m.myRoom === i ? (
+              <section key={i} className={`card row between ${m.breakoutIndex === i ? "current" : ""}`}>
+                <span>{r}</span>
+                {m.breakoutIndex === i ? (
                   <span className="tag open">You're here</span>
                 ) : (
-                  (b.selfSelect || b.assign[m.selfUserId] === i) && (
-                    <button className="btn sm primary" onClick={() => m.goToRoom(i)}>
+                  (b.selfSelect || b.assign[m.userId] === i) && (
+                    <button className="btn sm primary" onClick={() => m.switchRoom(i, `You joined ${r}.`)}>
                       Join
                     </button>
                   )
                 )}
               </section>
             ))}
-            {m.myRoom !== -1 && (
-              <button className="btn full" onClick={() => m.goToRoom(-1)}>
+            {m.breakoutIndex !== -1 && (
+              <button className="btn full" onClick={() => m.switchRoom(-1, "You're back in the main room.")}>
                 Return to main room
               </button>
             )}
@@ -392,122 +401,92 @@ export function BreakoutPanel({ m, onClose }: { m: Meeting; onClose: () => void 
   }
 
   if (b.open) {
+    const mainName = m.meetingId;
     return (
       <Panel title="Breakout rooms" onClose={onClose}>
         <p className="muted">{b.endsAt > 0 ? `Rooms close in ${fmtLeft(left)}` : "Rooms are open (no timer)."}</p>
         {b.rooms.map((r, i) => {
-          const inRoom = m.people().filter((x) => x.p.room === i);
+          const inRoom = status?.[`${mainName}__br${i}`] ?? [];
           return (
-            <section key={i} className={`card ${m.myRoom === i ? "current" : ""}`}>
+            <section key={i} className={`card ${m.breakoutIndex === i ? "current" : ""}`}>
               <div className="row between">
-                <strong>{r}</strong>
-                {m.myRoom === i ? (
-                  <button className="btn sm" onClick={() => m.goToRoom(-1)}>
+                <strong>
+                  {r} <span className="muted">· {inRoom.length}</span>
+                </strong>
+                {m.breakoutIndex === i ? (
+                  <button className="btn sm" onClick={() => m.switchRoom(-1)}>
                     Leave
                   </button>
                 ) : (
-                  <button className="btn sm" onClick={() => m.goToRoom(i)}>
+                  <button className="btn sm" onClick={() => m.switchRoom(i, `You joined ${r}.`)}>
                     Join
                   </button>
                 )}
               </div>
-              <div className="muted">{inRoom.map((x) => x.p.name).join(", ") || "Empty"}</div>
+              <div className="muted small">{inRoom.slice(0, 12).map((x) => x.name).join(", ") || "Empty"}{inRoom.length > 12 ? ` +${inRoom.length - 12}` : ""}</div>
             </section>
           );
         })}
         <section className="card">
-          <div className="muted">In main room: {m.people().filter((x) => x.p.room === -1).map((x) => x.p.name).join(", ") || "nobody"}</div>
-          {people.filter((x) => x.p.room === -1).map((x) => (
-            <div key={x.userId} className="row between">
-              <span>{x.p.name}</span>
-              <select defaultValue="" onChange={(e) => e.target.value !== "" && m.moveTo(x.userId, +e.target.value)}>
-                <option value="">Move to…</option>
-                {b.rooms.map((r, i) => (
-                  <option key={i} value={i}>
-                    {r}
-                  </option>
-                ))}
-              </select>
-            </div>
-          ))}
+          <div className="muted small">In the main room: {(status?.[mainName] ?? []).length}</div>
         </section>
         <form
           className="stack"
           onSubmit={(e) => {
             e.preventDefault();
-            void m.broadcast(msg);
+            void m.host("breakoutBroadcast", { text: msg });
             setMsg("");
           }}
         >
           <label>
-            Broadcast a message to all rooms
+            Broadcast to all rooms
             <input value={msg} onChange={(e) => setMsg(e.target.value)} placeholder="e.g. 2 minutes left!" />
           </label>
           <button className="btn sm" disabled={!msg.trim()}>
             Broadcast
           </button>
         </form>
-        <button className="btn danger full" onClick={() => m.closeBreakouts()}>
+        <button className="btn danger full" onClick={() => m.host("breakoutClose")}>
           Close all rooms
         </button>
       </Panel>
     );
   }
 
+  const people = m.peopleInRoom().filter((p) => p.role === "participant");
   const rooms = Array.from({ length: count }, (_, i) => `Room ${i + 1}`);
-  const autoAssign = () => {
-    const shuffled = [...people].sort(() => Math.random() - 0.5);
-    const a: Record<string, number> = {};
-    shuffled.forEach((x, i) => (a[x.userId] = i % count));
-    return a;
-  };
   return (
     <Panel title="Breakout rooms" onClose={onClose}>
       <label>
         Number of rooms
-        <input type="number" min={1} max={20} value={count} onChange={(e) => setCount(Math.max(1, Math.min(20, +e.target.value || 1)))} />
+        <input type="number" min={1} max={50} value={count} onChange={(e) => setCount(Math.max(1, Math.min(50, +e.target.value || 1)))} />
       </label>
       <div className="tabs">
         <button className={mode === "auto" ? "on" : ""} onClick={() => setMode("auto")}>
           Assign automatically
         </button>
-        <button className={mode === "manual" ? "on" : ""} onClick={() => setMode("manual")}>
-          Manually
-        </button>
         <button className={mode === "self" ? "on" : ""} onClick={() => setMode("self")}>
           Let people choose
         </button>
       </div>
-      {mode === "manual" &&
-        people.map((x) => (
-          <div key={x.userId} className="row between">
-            <span>{x.p.name}</span>
-            <select value={assign[x.userId] ?? 0} onChange={(e) => setAssign({ ...assign, [x.userId]: +e.target.value })}>
-              {rooms.map((r, i) => (
-                <option key={i} value={i}>
-                  {r}
-                </option>
-              ))}
-            </select>
-          </div>
-        ))}
-      {mode === "auto" && <p className="muted">{people.length} participants will be split across {count} rooms.</p>}
-      {mode === "self" && <p className="muted">Participants pick a room themselves from this panel.</p>}
+      <p className="muted">
+        {mode === "auto" ? `${people.length} participants split into ${count} rooms (about ${Math.ceil(people.length / count)} each).` : "Participants pick a room themselves."}
+      </p>
       <label>
         Close rooms automatically after (minutes, 0 = never)
         <input type="number" min={0} max={240} value={minutes} onChange={(e) => setMinutes(Math.max(0, +e.target.value || 0))} />
       </label>
-      {minutes > 0 && <p className="muted">Everyone returns to the main room 60 seconds after time is up.</p>}
       <button
         className="btn primary full"
         onClick={() => {
-          const a =
-            mode === "auto" ? autoAssign() : mode === "manual" ? Object.fromEntries(people.map((x) => [x.userId, assign[x.userId] ?? 0])) : {};
-          void m.openBreakouts(rooms, a, mode === "self", minutes);
+          const assign: Record<string, number> = {};
+          if (mode === "auto") [...people].sort(() => Math.random() - 0.5).forEach((p, i) => (assign[p.userId] = i % count));
+          void m.host("breakoutOpen", { rooms, assign, selfSelect: mode === "self", minutes });
         }}
       >
         Open all rooms
       </button>
+      <p className="muted small">You can move people between rooms after they open.</p>
     </Panel>
   );
 }

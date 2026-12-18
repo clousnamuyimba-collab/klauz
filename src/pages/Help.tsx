@@ -3,51 +3,55 @@ import { marked } from "marked";
 // The Zoom guides in /docs are bundled into the app as a help library.
 const docs = import.meta.glob("../../docs/*.md", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
 const bySlug = Object.fromEntries(
-  Object.entries(docs).map(([path, text]) => [path.split("/").pop()!.replace(/\.md$/, ""), text]),
+  Object.entries(docs)
+    .map(([path, text]) => [path.split("/").pop()!.replace(/\.md$/, ""), text] as const)
+    .filter(([slug]) => slug !== "ARCHITECTURE"), // technical doc, linked from the README instead
 );
 
 const KLAUZ_GUIDE = `# Using KlauzMeet
 
 ## Start or join
-- **New meeting** starts a call right away. Share the invite link from **Invite & meeting info**.
-- **Join**: open the invite link you were sent, or paste it on the home page.
-- Before joining, check your camera and microphone, choose devices, and type your name.
+- **New meeting** starts a call right away, and you're the host. No account needed.
+- **Join**: open the invite link, or type the 10-character meeting ID on the home page.
+- Before joining, check your camera and microphone, pick devices and type your name.
+
+## Big meetings (up to 1,000 people)
+- **Gallery** shows up to 25 people per page (fewer on phones). Use **‹ ›** or **Alt+← / Alt+→** to change pages.
+- **Speakers** shows the people who spoke most recently.
+- You hear everyone who's unmuted, wherever they are in the gallery. Video only loads for the people on your screen, so big meetings stay smooth.
+- **People** has search and filters (raised hands, hosts, unmuted, waiting) for finding anyone in a large meeting.
 
 ## In the meeting
 | Button | What it does |
 |---|---|
 | Mute / Stop video | Turn your mic or camera on and off (shortcuts: **Alt+A**, **Alt+V**) |
-| Share | Share a window, tab or your whole screen. **More → Share screen with sound** includes computer audio |
-| People | See everyone, raise your hand, rename yourself. Hosts can mute, spotlight, make co-hosts and remove people |
-| Chat | Message everyone or one person privately |
+| Share | Share a window, tab or your whole screen, with sound |
+| People | Everyone in the meeting, raise your hand, rename yourself. Hosts get controls here |
+| Chat | Message everyone, or search a name to message someone privately |
 | React | Send an emoji or raise your hand |
-| Polls | Hosts create polls and graded quizzes; everyone answers live |
-| Q&A | Ask questions, upvote, see answers. Hosts answer live or in writing |
-| Rooms | Hosts open breakout rooms (automatic, manual or self-select) with a timer |
-| More | KlauzMeet AI, captions & transcript, recording, invite info, security |
+| Polls | Hosts run polls and graded quizzes |
+| Q&A | Ask and upvote questions; hosts answer live or in writing |
+| Rooms | Breakout rooms |
+| More | Klauz AI, captions & transcript, recording, invite info, security |
 
-Double-click any video to make it fill the screen. Use the 📌 pin to keep someone large just for you.
+## Hosts
+- **Anyone can be the host.** Whoever creates a meeting hosts it, and a host can make anyone else the host (**People → ⋯ → Make host**) or a co-host.
+- **Sign in** (free) to keep host controls on every device. As a guest, you host from the browser you used.
+- Host controls are checked by KlauzMeet's server, so nobody can fake them: waiting room, lock, mute all, ask to unmute, stop video, remove (they can't rejoin), spotlight, and turning off chat, screen sharing or unmuting for participants.
+- **Suspend participant activities** mutes everyone, stops cameras and screen sharing, turns off chat and locks the meeting.
+- **End → End meeting for all** closes the meeting for everyone.
 
-## Host tools
-- **Waiting room**: people wait until you admit them. Turn it on when scheduling, or any time under **People → Security**.
-- **Lock meeting**: stop anyone new from joining.
-- **Suspend participant activities**: in an emergency, mutes everyone, stops cameras and screen sharing, turns off chat and locks the meeting.
-- **End**: leave, or end the meeting for everyone.
-- You're the host of meetings you create **from this browser**. Open them from the same browser to keep host powers.
-
-## Captions, AI and recording
+## Klauz AI, captions and recording
+- **Klauz AI** works straight away: *Catch me up*, *Action items*, *Live notes*, *Was I mentioned?*, or ask anything. Answers stream in as they're written. There's a daily fair-use allowance, which is larger when you're signed in.
 - **Captions**: each person's browser transcribes their own voice (Chrome, Edge or Safari). Hosts can turn captions on for everyone.
-- **KlauzMeet AI** uses your own Claude API key (add it in **Settings**). Ask "Catch me up", list action items, or get a summary after the call.
-- **Record** saves the meeting as a video file on your device. Tell people you're recording (KlauzMeet posts a notice in chat for you).
+- **Record** saves what's on your screen plus everyone's audio as a video file on your device.
 
 ## Scheduling & booking
-- **Schedule** creates a meeting link with a passcode, a calendar invite (.ics) with reminders, and ready-to-send WhatsApp and email invitations.
-- **Booking page** gives you one link where people pick a time that suits your availability. Each booking gets its own meeting with you as host.
+- **Schedule** creates a meeting with a passcode, a calendar invite (.ics) with reminders, and ready-made WhatsApp and email invitations.
+- **Booking page**: share one link; people pick a time from your availability and the meeting appears in **My meetings**, with you as host.
 
-## Good to know
-- Calls go **directly between browsers**, encrypted end-to-end. KlauzMeet has no servers and keeps no recordings.
-- Best for up to about **6 people with video** (more with cameras off). Turn on **Low-bandwidth mode** in Settings on mobile data.
-- If people can't see or hear each other on a strict network, add a free **TURN server** in Settings.
+## Connection problems?
+Run **Settings → Run a connection test**. KlauzMeet sets up relay servers automatically for strict mobile and office networks.
 `;
 
 const TITLES: Record<string, string> = {

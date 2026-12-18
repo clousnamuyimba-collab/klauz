@@ -1,12 +1,15 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { Home } from "./pages/Home";
 import { MeetingsPage, SchedulePage } from "./pages/Schedule";
 import { BookingSetup, BookPage } from "./pages/Booking";
 import { SettingsPage } from "./pages/Settings";
 import { HelpPage } from "./pages/Help";
 import { SelfTest } from "./pages/SelfTest";
-import { MeetingPage } from "./meeting/MeetingPage";
-import { customRelays, parseRelays } from "./lib/storage";
+import { AccountPage } from "./pages/Account";
+// The meeting (LiveKit) code loads only when someone joins a call.
+const MeetingPage = lazy(() => import("./meeting/MeetingPage").then((m) => ({ default: m.MeetingPage })));
+import { backendConfigured } from "./lib/backend";
+import { useAuth } from "./lib/useAuth";
 
 // Hash routing works on GitHub Pages with no server rewrites.
 function useHash() {
@@ -23,6 +26,8 @@ function useHash() {
 }
 
 function parse(hash: string) {
+  // Supabase puts sign-in tokens in the hash after email links; ignore those here.
+  if (/access_token=|error_description=/.test(hash)) return { parts: ["account"], q: new URLSearchParams() };
   const raw = hash.replace(/^#\/?/, "");
   const [path, query = ""] = raw.split("?");
   return { parts: path.split("/").filter(Boolean).map(decodeURIComponent), q: new URLSearchParams(query) };
@@ -32,17 +37,14 @@ export function App() {
   const hash = useHash();
   const { parts, q } = parse(hash);
   const [route, arg] = parts;
+  const { signedIn, user } = useAuth();
 
   if (route === "j" && arg) {
+    const meetingId = arg.split("~")[0].toLowerCase(); // old Klauz links had "~hostkey" after the ID
     return (
-      <MeetingPage
-        key={arg}
-        roomId={arg}
-        passcode={q.get("pwd") ?? ""}
-        waitingRoom={q.get("wr") === "1"}
-        title={q.get("title") ?? undefined}
-        relays={q.get("r") ? parseRelays(q.get("r")!) : customRelays()}
-      />
+      <Suspense fallback={<div className="center-screen"><div className="spinner" /><p className="muted">Loading…</p></div>}>
+        <MeetingPage key={meetingId} meetingId={meetingId} passcode={q.get("pwd") ?? ""} />
+      </Suspense>
     );
   }
 
@@ -61,10 +63,13 @@ export function App() {
       page = <BookingSetup />;
       break;
     case "book":
-      page = <BookPage encoded={arg ?? ""} />;
+      page = <BookPage pageId={arg ?? ""} />;
       break;
     case "settings":
       page = <SettingsPage />;
+      break;
+    case "account":
+      page = <AccountPage />;
       break;
     case "help":
       page = <HelpPage slug={arg} />;
@@ -102,12 +107,22 @@ export function App() {
             <a href="#/settings" className={route === "settings" ? "on" : ""}>
               Settings
             </a>
+            {backendConfigured && (
+              <a href="#/account" className={`account-link ${route === "account" ? "on" : ""}`}>
+                {signedIn ? (user?.user_metadata?.display_name || user?.email?.split("@")[0] || "Account") : "Sign in"}
+              </a>
+            )}
           </nav>
         )}
       </header>
+      {!backendConfigured && (
+        <div className="setup-banner">
+          This copy of KlauzMeet isn't connected to its server yet. The site owner needs to finish setup (see the README).
+        </div>
+      )}
       <main>{page}</main>
       <footer className="foot muted small">
-        KlauzMeet · free, peer-to-peer video meetings · no accounts, no servers ·{" "}
+        KlauzMeet · video meetings in your browser ·{" "}
         <a href="https://github.com/clousnamuyimba-collab/klauz" target="_blank" rel="noopener noreferrer">
           Source
         </a>
