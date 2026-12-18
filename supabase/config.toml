@@ -1,0 +1,25 @@
+# Supabase project config for KlauzMeet (used by the Supabase CLI)
+project_id = "klauzmeet"
+
+[auth]
+site_url = "https://clousnamuyimba-collab.github.io/klauz/"
+additional_redirect_urls = ["http://localhost:5173/klauz/"]
+enable_anonymous_sign_ins = true
+
+[auth.email]
+enable_signup = true
+enable_confirmations = true
+
+# Every function checks the user's session itself (anonymous guests included).
+[functions.meeting-token]
+verify_jwt = true
+[functions.host-action]
+verify_jwt = true
+[functions.ice-servers]
+verify_jwt = true
+[functions.klauz-ai]
+verify_jwt = true
+[functions.engage]
+verify_jwt = true
+[functions.book]
+verify_jwt = true

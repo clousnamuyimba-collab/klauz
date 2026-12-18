@@ -1,69 +1,59 @@
 import { useEffect, useRef, useState } from "react";
-import { marked } from "marked";
 import { speechSupported, type Meeting } from "../engine";
 import { Panel, fmtTime, useMeeting } from "./common";
-import { askClaude, AiError, MEETING_SYSTEM, SUMMARY_PROMPT } from "../../lib/ai";
 import { getSettings } from "../../lib/storage";
 import { downloadText } from "../../lib/ics";
 
-export function Markdown({ text }: { text: string }) {
-  // marked output is rendered from Claude's text; strip any raw HTML first.
-  const safe = text.replace(/</g, "&lt;");
-  return <div className="md" dangerouslySetInnerHTML={{ __html: marked.parse(safe, { async: false }) as string }} />;
-}
+import { Markdown } from "../../components/ui";
+export { Markdown };
 
-type Turn = { q: string; a: string; error?: boolean };
+type Turn = { q: string; a: string; error?: boolean; streaming?: boolean };
 
-export function AiPanel({ m, onClose, onOpenSettings }: { m: Meeting; onClose: () => void; onOpenSettings: () => void }) {
+export function AiPanel({ m, onClose }: { m: Meeting; onClose: () => void }) {
   useMeeting(m);
   const [turns, setTurns] = useState<Turn[]>([]);
   const [q, setQ] = useState("");
   const [busy, setBusy] = useState(false);
-  const hasKey = !!getSettings().anthropicKey;
+  const abort = useRef<AbortController | null>(null);
   const end = useRef<HTMLDivElement>(null);
   useEffect(() => {
     end.current?.scrollIntoView({ block: "end" });
-  }, [turns.length, busy]);
+  }, [turns]);
+  useEffect(() => () => abort.current?.abort(), []);
 
-  const ask = async (question: string, label = question) => {
+  const ask = async (mode: string, label: string, question = "") => {
     setBusy(true);
+    abort.current = new AbortController();
+    setTurns((t) => [...t, { q: label, a: "", streaming: true }]);
+    const patch = (fn: (t: Turn) => Turn) => setTurns((all) => [...all.slice(0, -1), fn(all[all.length - 1])]);
     try {
-      const a = await askClaude(MEETING_SYSTEM, `${m.record()}\n\n---\nMy name: ${m.me?.name}\nQuestion: ${question}`);
-      setTurns((t) => [...t, { q: label, a }]);
+      await m.askAi(mode, question, (chunk) => patch((t) => ({ ...t, a: t.a + chunk })), abort.current.signal);
+      patch((t) => ({ ...t, streaming: false }));
     } catch (e) {
-      setTurns((t) => [...t, { q: label, a: e instanceof AiError ? e.message : "Something went wrong.", error: true }]);
+      patch((t) => ({ ...t, streaming: false, error: true, a: t.a || (e instanceof Error ? e.message : "Something went wrong.") }));
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <Panel title="KlauzMeet AI" onClose={onClose}>
-      <p className="muted small">
-        Private to you. Answers come from this meeting's captions, chat, Q&A and polls, using your own Claude API key.
-      </p>
-      {!hasKey && (
-        <section className="card warn">
-          <p>Add your Claude API key to use KlauzMeet AI.</p>
-          <button className="btn sm primary" onClick={onOpenSettings}>
-            Open settings
-          </button>
-        </section>
-      )}
-      {!m.captionsOn && !m.settings.captionsForAll && (
-        <p className="muted small">Tip: turn on live captions so KlauzMeet AI can follow what's said out loud.</p>
-      )}
+    <Panel title="Klauz AI" onClose={onClose}>
+      <p className="muted small">Private to you. Answers come from this meeting's captions, chat, Q&A and polls.</p>
+      {!m.captionsOn && !m.state?.captionsForAll && <p className="muted small">Tip: turn on live captions so Klauz AI can follow what's said out loud.</p>}
       <div className="row gap-s wrap">
-        <button className="btn sm" disabled={busy || !hasKey} onClick={() => ask("Catch me up: what has happened so far? Keep it short.", "Catch me up")}>
+        <button className="btn sm" disabled={busy} onClick={() => ask("catchup", "Catch me up")}>
           Catch me up
         </button>
-        <button className="btn sm" disabled={busy || !hasKey} onClick={() => ask("List the action items so far, with owners if stated.", "List action items")}>
+        <button className="btn sm" disabled={busy} onClick={() => ask("actions", "Action items")}>
           Action items
         </button>
-        <button className="btn sm" disabled={busy || !hasKey} onClick={() => ask(`Was my name (${m.me?.name}) mentioned? Quote where.`, "Was my name mentioned?")}>
+        <button className="btn sm" disabled={busy} onClick={() => ask("notes", "Draft live notes")}>
+          Live notes
+        </button>
+        <button className="btn sm" disabled={busy} onClick={() => ask("mentioned", "Was I mentioned?")}>
           Was I mentioned?
         </button>
-        <button className="btn sm" disabled={busy || !hasKey} onClick={() => ask(SUMMARY_PROMPT, "Summarize the meeting")}>
+        <button className="btn sm" disabled={busy} onClick={() => ask("summary", "Summary")}>
           Summary
         </button>
       </div>
@@ -72,26 +62,36 @@ export function AiPanel({ m, onClose, onOpenSettings }: { m: Meeting; onClose: (
           <div key={i} className="ai-turn">
             <div className="ai-q">{t.q}</div>
             <div className={`ai-a ${t.error ? "bad" : ""}`}>
-              <Markdown text={t.a} />
+              {t.a ? <Markdown text={t.a} /> : <span className="muted">Thinking…</span>}
+              {!t.streaming && t.a && !t.error && (
+                <button className="btn sm ghost" onClick={() => downloadText("klauzmeet-ai.md", `# ${t.q}\n\n${t.a}`)}>
+                  Download
+                </button>
+              )}
             </div>
           </div>
         ))}
-        {busy && <div className="muted">Thinking…</div>}
         <div ref={end} />
       </div>
       <form
         className="chat-form"
         onSubmit={(e) => {
           e.preventDefault();
-          if (q.trim()) void ask(q.trim());
+          if (q.trim()) void ask("ask", q.trim(), q.trim());
           setQ("");
         }}
       >
         <div className="row gap-s">
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Ask about this meeting…" disabled={!hasKey} />
-          <button className="btn primary" disabled={busy || !q.trim() || !hasKey}>
-            Ask
-          </button>
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Ask about this meeting…" />
+          {busy ? (
+            <button type="button" className="btn" onClick={() => abort.current?.abort()}>
+              Stop
+            </button>
+          ) : (
+            <button className="btn primary" disabled={!q.trim()}>
+              Ask
+            </button>
+          )}
         </div>
       </form>
     </Panel>
@@ -113,12 +113,7 @@ export function CaptionsPanel({ m, onClose }: { m: Meeting; onClose: () => void 
         <button
           className="btn sm"
           disabled={!m.captions.length}
-          onClick={() =>
-            downloadText(
-              `klauzmeet-transcript-${new Date().toISOString().slice(0, 10)}.txt`,
-              m.captions.map((c) => `[${fmtTime(c.ts)}] ${c.name}: ${c.text}`).join("\n"),
-            )
-          }
+          onClick={() => downloadText(`klauzmeet-transcript-${new Date().toISOString().slice(0, 10)}.txt`, m.captions.map((c) => `[${fmtTime(c.ts)}] ${c.name}: ${c.text}`).join("\n"))}
         >
           Download
         </button>
@@ -130,9 +125,9 @@ export function CaptionsPanel({ m, onClose }: { m: Meeting; onClose: () => void 
           <button className="btn sm primary" onClick={() => (m.captionsOn ? m.stopCaptions() : m.startCaptions())}>
             {m.captionsOn ? "Stop my captions" : "Turn on my captions"}
           </button>
-          {m.canModerate && (
-            <button className="btn sm" onClick={() => m.updateSettings({ captionsForAll: !m.settings.captionsForAll })}>
-              {m.settings.captionsForAll ? "Stop asking everyone" : "Turn on for everyone"}
+          {m.canModerate && m.state && (
+            <button className="btn sm" onClick={() => m.host("settings", { settings: { captions_for_all: !m.state!.captionsForAll } })}>
+              {m.state.captionsForAll ? "Stop asking everyone" : "Turn on for everyone"}
             </button>
           )}
         </div>
@@ -140,8 +135,8 @@ export function CaptionsPanel({ m, onClose }: { m: Meeting; onClose: () => void 
       <p className="muted small">Each person's browser transcribes their own voice and shares the text. Language: {getSettings().captionLang} (change in Settings).</p>
       <div className="transcript">
         {m.captions.length === 0 && <p className="muted center">No captions yet.</p>}
-        {m.captions.map((c) => (
-          <p key={c.id}>
+        {m.captions.slice(-500).map((c) => (
+          <p key={c.from + c.id}>
             <span className="muted">{fmtTime(c.ts)}</span> <strong>{c.name}:</strong> {c.text}
           </p>
         ))}
@@ -153,8 +148,9 @@ export function CaptionsPanel({ m, onClose }: { m: Meeting; onClose: () => void 
 
 export function CaptionOverlay({ m }: { m: Meeting }) {
   useMeeting(m);
-  const live = [...m.liveCaptions.values()].filter((c) => Date.now() - c.ts < 6000);
-  const recent = m.captions.filter((c) => Date.now() - c.ts < 5000).slice(-2);
+  const now = Date.now();
+  const live = [...m.liveCaptions.values()].filter((c) => now - c.ts < 6000);
+  const recent = m.captions.filter((c) => now - c.ts < 5000).slice(-2);
   const lines = [...recent.filter((r) => !live.some((l) => l.from === r.from)), ...live].slice(-3);
   if (!lines.length) return null;
   return (

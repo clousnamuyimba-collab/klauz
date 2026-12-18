@@ -4,7 +4,7 @@
 
 import { getAudioContext } from "./media";
 
-export type RecSource = { key: string; label: string; stream: MediaStream | null; kind: "cam" | "screen"; camOn: boolean; color: string };
+export type RecSource = { key: string; label: string; stream: MediaStream | null; kind: "cam" | "screen" | "audio"; camOn: boolean; color: string };
 
 export function pickMime(): string {
   const options = [
@@ -104,7 +104,7 @@ export class MeetingRecorder {
     g.fillStyle = "#0b1020";
     g.fillRect(0, 0, W, H);
     const screen = sources.find((s) => s.kind === "screen" && s.stream);
-    const cams = sources.filter((s) => s.kind === "cam");
+    const cams = sources.filter((s) => s.kind === "cam").slice(0, 25);
     if (screen) {
       const stripW = cams.length ? 240 : 0;
       this.tile(screen, 0, 0, W - stripW, H, true);
@@ -123,7 +123,7 @@ export class MeetingRecorder {
     g.fillRect(0, 0, W, 30);
     g.fillStyle = "#fff";
     g.font = "15px system-ui, sans-serif";
-    g.fillText(`● REC  ${this.title}`, 12, 20);
+    g.fillText(`● REC  ${this.title} · KlauzMeet`, 12, 20);
     const s = Math.floor((Date.now() - this.startedAt) / 1000);
     g.fillText(`${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`, W - 60, 20);
   }

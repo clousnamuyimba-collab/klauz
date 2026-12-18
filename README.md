@@ -1,65 +1,65 @@
 # KlauzMeet
 
-**Free video meetings in your browser. No sign-up, no downloads, no servers.**
+**Video meetings in your browser for up to 1,000 people. No download. Anyone can host.**
 
-👉 **Live app: https://clousnamuyimba-collab.github.io/klauz/**
+👉 **https://clousnamuyimba-collab.github.io/klauz/**
 
-KlauzMeet (formerly Klauz) is a Zoom-style meeting platform that runs entirely on GitHub Pages. Calls connect directly between the people in them (peer-to-peer WebRTC) and are encrypted end-to-end. There's no account system or meeting server to pay for, and KlauzMeet keeps no recordings.
+KlauzMeet runs on:
+
+| Part | Service | Why |
+|---|---|---|
+| Website | GitHub Pages | Free static hosting |
+| Video & audio | **LiveKit** SFU (LiveKit Cloud) | Simulcast + dynacast, scales to 1,000 participants |
+| Accounts, database, server code | **Supabase** (Auth, Postgres, Edge Functions) | Cross-device host roles, server-enforced controls |
+| Relays for strict networks | Cloudflare TURN or Metered (optional) | Short-lived credentials from the server |
+| Klauz AI | Anthropic Claude (server-side key) | Works out of the box, rate-limited per user and meeting |
+
+See **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** for the schema, the role checks and every endpoint.
 
 ---
 
 ## Features
 
-**Meetings**
-- Instant meetings and join-by-link, with a pre-join camera and mic check and device picker
-- Gallery and speaker view, active-speaker highlight, pin, spotlight for everyone, double-click for fullscreen
-- Screen sharing (window, tab or whole screen), with computer sound
-- Chat to everyone or privately, emoji reactions, raise hand
-- Live captions and a downloadable transcript (Chrome, Edge, Safari)
-- Record the whole meeting to your device (composed video plus everyone's audio)
-- Low-bandwidth mode for mobile data
-
-**Host controls** (cryptographically verified, so participants can't fake them)
-- Waiting room with admit / admit all, passcodes, lock meeting
-- Mute, mute all, ask to unmute, stop video, stop screen share, lower hands
-- Make co-hosts, remove participants (they're banned from rejoining)
-- Turn off chat, screen sharing or unmuting for participants
-- **Suspend participant activities** emergency button
-- End the meeting for everyone
-
-**Engagement**
-- Polls (single or multiple choice, anonymous) and graded quizzes, with shared results
-- Moderated Q&A: upvotes, answer live or in writing, send answers privately, dismiss
-- Breakout rooms: automatic, manual or self-select, timers, broadcast to all rooms, move people
-
-**KlauzMeet AI** (powered by Claude, with your own API key)
-- In-meeting, private to you: *Catch me up*, *Action items*, *Was I mentioned?*, or any question
-- After the meeting: a structured summary with decisions, action items and open questions
-
-**Scheduling**
-- Schedule meetings with passcodes and waiting rooms, calendar invites (.ics) with reminders, Google Calendar, WhatsApp and email invitations
-- **Booking pages**: share one link, guests pick a time in their own time zone, answer your questions and send the booking to you on WhatsApp or email. Each booking gets its own meeting with you as host.
-
-**Help center** with a KlauzMeet guide plus Zoom power-user guides ([docs/](docs/)).
+- **1,000-person meetings**: paginated gallery (up to 25 tiles per page), *Active speakers* view, pin, spotlight. The browser subscribes only to the video tiles on screen; audio and presence stay live for everyone.
+- **Anyone can host**: whoever creates a meeting (even a guest without an account) is its host, and can hand host or co-host to anyone in the meeting. Sign in to keep host controls on every device.
+- **Server-enforced host controls**: waiting room, passcodes, lock, mute / mute all, ask to unmute, stop video / share, remove (banned from rejoining), spotlight, co-hosts, turn off chat / screen share / unmuting, suspend participant activities, end for all.
+- **Engagement**: chat (public and private), reactions, raise hand, polls and graded quizzes, moderated Q&A with upvotes and private answers, breakout rooms (up to 50, auto or self-select, timers, broadcast).
+- **Klauz AI** (streaming): catch me up, action items, live notes, "was I mentioned?", summaries.
+- **Live captions** and downloadable transcript, **recording** to your device.
+- **Scheduling** with .ics invites and reminders, and **booking pages**.
+- **Connection test** that checks latency, packet loss and relay fallback automatically.
 
 ---
 
-## How it works
+## Setup (about 30 minutes)
 
-| Piece | How KlauzMeet does it without a server |
-|---|---|
-| Finding each other | [Trystero](https://github.com/dmotz/trystero) uses public Nostr relays only to introduce browsers; the handshake is encrypted with the meeting passcode |
-| Video, audio, data | Direct WebRTC connections between participants (mesh) |
-| Who's the host | The meeting ID ends with the host's public-key fingerprint; host actions are signed and checked by everyone |
-| Accounts | None. Your name, settings and meetings are saved in your browser |
-| Reminders | Built into the calendar invite |
-| AI | Your browser calls the Claude API directly with your own key |
+You need free accounts at **Supabase**, **LiveKit Cloud** and **Anthropic**, plus optionally **Cloudflare** (TURN).
 
-**Connection test:** open `#/selftest` (or **Settings → Run a connection test**) to check whether a browser and network can run calls.
+### 1. Supabase
+1. Create a project at [supabase.com](https://supabase.com).
+2. **Authentication → Sign In / Providers**: turn on **Email** and **Allow anonymous sign-ins**.
+3. **Authentication → URL Configuration**: set *Site URL* to `https://clousnamuyimba-collab.github.io/klauz/`.
+4. Install the [Supabase CLI](https://supabase.com/docs/guides/cli), then from this folder:
+   ```bash
+   supabase link --project-ref YOUR-PROJECT-REF
+   supabase db push                      # creates the tables and security rules
+   cp .env.example supabase/.env         # fill in the SERVER section
+   supabase secrets set --env-file supabase/.env
+   supabase functions deploy             # meeting-token, host-action, ice-servers, klauz-ai, engage, book
+   ```
 
-**Self-hosting a relay (optional):** `npm run relay` starts a tiny signaling relay (`tools/relay.mjs`). Put it behind `wss://` and add it under **Settings → Custom relays**; it's then included in your invite links.
+### 2. LiveKit Cloud
+Create a project at [cloud.livekit.io](https://cloud.livekit.io) and copy the URL, API key and secret into `supabase/.env` (step 1.4).
+The free plan allows 100 people at once; 1,000-person meetings need a paid plan.
 
-**Limits to know:** a mesh call suits about 6 people on video (more with cameras off). You're the host of meetings created from the same browser. On very strict networks, add a TURN server in **Settings** (e.g. free [Open Relay](https://www.metered.ca/tools/openrelay/) credentials).
+### 3. Website
+In GitHub: **Settings → Secrets and variables → Actions → Variables**, add
+`VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` (Supabase → Project Settings → API). Push to `main`; the site rebuilds itself.
+
+### 4. Automatic backend deploys (optional)
+Add repository **secrets** `SUPABASE_ACCESS_TOKEN`, `SUPABASE_PROJECT_REF`, `SUPABASE_DB_PASSWORD`, and every push that changes `supabase/` redeploys the database and functions.
+
+All settings are listed in **[.env.example](.env.example)**.
 
 ---
 
@@ -67,19 +67,12 @@ KlauzMeet (formerly Klauz) is a Zoom-style meeting platform that runs entirely o
 
 ```bash
 npm install
-npm run dev      # http://localhost:5173/klauz/
-npm test         # unit tests (calendar, booking time zones, links)
-npm run build    # static site in dist/
+cp .env.example .env.local   # fill in the two VITE_ values
+npm run dev                  # http://localhost:5173/klauz/
+npm test                     # server logic, security rules (real Postgres via PGlite), scheduling
+npx deno check supabase/functions/*/index.ts
 ```
-
-Pushing to `main` builds and deploys to GitHub Pages via `.github/workflows/pages.yml`. In the repo, go to **Settings → Pages → Source: GitHub Actions** once.
-
-Tech: React 19, TypeScript, Vite, Trystero, marked. No backend.
-
-## Disclaimer
-
-KlauzMeet is an independent project. It isn't affiliated with Zoom Communications, Inc. "Zoom" is a trademark of its owner; the guides in `docs/` describe Zoom's features.
 
 ## License
 
-Code: MIT. Guide text in `docs/`: CC BY 4.0 (see [LICENSE](LICENSE)).
+Code: MIT. Guide text in `docs/`: CC BY 4.0 (see [LICENSE](LICENSE)). KlauzMeet isn't affiliated with Zoom; the guides in `docs/` describe Zoom's features.
