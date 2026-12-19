@@ -1,7 +1,7 @@
 {
   "name": "KlauzMeet",
   "short_name": "KlauzMeet",
-  "description": "AI-powered video meetings in your browser",
+  "description": "Experience the endless power of video conferencing",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
