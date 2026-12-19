@@ -43,8 +43,8 @@ export function Home() {
             Video meetings, right in your browser.
           </h1>
           <p className="lead">
-            KlauzMeet is free. There's no sign-up and nothing to download. Calls go straight between the people in them,
-            with screen sharing, chat, polls, Q&A, breakout rooms, recording and AI notes built in.
+            Free, with no sign-up, no download and no time limit. Your call travels straight between the people in it, encrypted
+            end to end, with presenting, chat, shared notes, polls, breakout rooms, recording and AI help built in.
           </p>
         </div>
         <div className="hero-actions">
@@ -113,15 +113,16 @@ export function Home() {
 
       <section className="features">
         {[
-          ["cam", "HD video & speaker view", "Gallery or speaker layout, pin and spotlight, live speaking indicator."],
-          ["share", "Screen sharing", "Share a window, tab or whole screen, with computer sound."],
-          ["shield", "Host controls", "Waiting room, passcodes, lock, mute all, remove, co-hosts, suspend activities."],
-          ["poll", "Polls & quizzes", "Live polls, graded quizzes, shared results."],
-          ["qa", "Moderated Q&A", "Upvotes, answer live or in writing, private answers."],
-          ["rooms", "Breakout rooms", "Auto, manual or self-select, with timers and broadcast."],
-          ["cc", "Live captions", "Shared, searchable transcript you can download."],
-          ["ai", "KlauzMeet AI", "Catch me up, action items and summaries, powered by Claude."],
-          ["record", "Recording", "Save the whole meeting to your device."],
+          ["cam", "Gallery & speakers", "Pages of up to 25 faces, or follow whoever is talking. Pin and spotlight anyone."],
+          ["share", "Present smoothly", "Share a tab, window or screen with sound, switch tabs on the fly, and keep your audience in view."],
+          ["shield", "Anyone can host", "Waiting room, passcodes, lock, mute all and remove. Make others hosts, and host from your phone."],
+          ["poll", "Polls & quizzes", "Quick votes and graded quizzes, with results you can share."],
+          ["qa", "Q&A", "Questions with upvotes, answered live or in writing."],
+          ["rooms", "Breakout rooms", "Split up automatically or by choice, with timers, and speak to every room at once."],
+          ["notes", "Shared notes", "One page the whole group types into together, plus chat that's kept for each meeting."],
+          ["cc", "Live captions", "Words on screen as people speak, with a transcript to download."],
+          ["ai", "KlauzMeet AI", "Catch up, list action items and get a summary, powered by Claude."],
+          ["record", "Recording", "Saved straight to your device as MP4, with an audio file for each voice if you want it."],
         ].map(([ic, t, d]) => (
           <div key={t} className="feature">
             <Icon name={ic as "cam"} size={22} />

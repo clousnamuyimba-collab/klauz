@@ -1,12 +1,18 @@
-# Captions, AI and recording
+# Captions, the AI assistant and recordings
 
 [← Back to help](../README.md)
 
-## Captions
-Each person's browser transcribes their own voice (Chrome, Edge or Safari). Hosts can turn captions on for everyone. The transcript can be saved from the captions panel.
+## Live captions
+Turn on captions from **More**. Your own browser listens to your voice and writes it out for everyone, so the words appear under each speaker's name. This works in Chrome, Edge and Safari. A host can switch captions on for the whole room, and anyone can download the transcript afterwards.
 
-## KlauzMeet AI
-KlauzMeet AI uses your own Claude API key, which you add in **Settings**. The key stays in your browser. Ask it to catch you up, list action items, or summarise the meeting afterwards.
+## The AI assistant
+KlauzMeet AI runs on Claude using an API key you add in **Settings**. The key never leaves your browser. During a call it can bring you up to speed if you arrived late, pull out the action items, or tell you whether your name came up. After the call it writes a tidy summary of decisions and next steps.
 
 ## Recording
-**Record** saves the meeting as a video file on your device. It records the tiles on your screen and everyone's audio. KlauzMeet posts a notice in chat so people know they're being recorded.
+Press **Record** under **More** and KlauzMeet captures the call straight to your device:
+- The video shows the faces on your screen and any shared screen, with everyone's voice mixed in.
+- Files come out as MP4 in Chrome, Edge and Safari, so you can edit them right away. Other browsers give WebM.
+- For editing, switch on **Settings → Also save one audio file per person**. Each voice then arrives as its own file, and all of them start at the same moment so they line up in your editor.
+- Recording works on phones too, in a recent mobile browser.
+
+KlauzMeet tells everyone in chat when recording starts and stops. Nothing is uploaded anywhere.

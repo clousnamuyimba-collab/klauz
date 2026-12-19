@@ -1,9 +1,16 @@
-# Scheduling and booking
+# Planning calls ahead
 
 [← Back to help](../README.md)
 
-## Schedule a meeting
-**Schedule** creates a meeting link with a passcode, a calendar invite (.ics) with reminders, and ready-to-send WhatsApp and email invitations.
+## Scheduling a meeting
+Open **Meetings → Schedule** and fill in a title, date and length. KlauzMeet gives you:
+- a meeting link, with a passcode and waiting room if you want them
+- a calendar file with reminders, which opens in Google Calendar, Outlook or Apple Calendar
+- invitation messages ready to paste into WhatsApp or email
 
-## Booking page
-**Booking page** gives you one link where people pick a time that suits your availability. Each booking gets its own meeting with you as host, plus a calendar file for both of you.
+Your scheduled meetings stay listed under **Meetings** in this browser.
+
+## Letting people book you
+A **booking page** is one link you share with clients, students or colleagues. They see the times you've marked as free, in their own time zone, pick one, and answer any questions you've set. The booking is then sent to you on WhatsApp or by email, and each one comes with its own meeting link where you are the host.
+
+Set up your hours and questions under **Booking**.

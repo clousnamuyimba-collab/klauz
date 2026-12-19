@@ -1,11 +1,19 @@
-# Limits and how KlauzMeet works
+# How KlauzMeet works, and its limits
 
 [← Back to help](../README.md)
 
-KlauzMeet runs entirely as a website on GitHub Pages. There's no media server, so each browser connects directly to the others.
+KlauzMeet is a website and nothing more. GitHub Pages delivers it to your browser, and from then on the browsers in a call talk to each other directly.
 
-- **Video**: smooth for about 10–15 people with cameras on. Everyone still hears everyone, but each person only receives video for the tiles on their screen (up to 25 per page).
-- **Audio-only**: larger groups work best with cameras off.
-- **Privacy**: media is encrypted end-to-end between browsers. Public relays are only used to help browsers find each other.
-- **Hosts**: host and co-host roles are signed by the creator's key and checked by every browser.
-- **Bigger meetings**: hundreds of people with video need a media server (an SFU). The `sfu-platform` branch has that version, ready for when a server is set up.
+## Privacy
+Sound, video, chat and files travel straight between the people in the call, encrypted from end to end. A few public relays help browsers find each other at the start, but they never see the call itself. KlauzMeet keeps no recordings, no chat and no accounts.
+
+## How many people
+- With cameras on, calls run smoothly for about 10 to 15 people.
+- Each browser only pulls video for the tiles on screen (up to 25 at a time), and everyone hears everyone.
+- With cameras off, larger groups work well.
+
+## Hosts
+Host and co-host roles are signed with the creator's key, and every browser in the call checks that signature before obeying a host action.
+
+## Growing bigger
+Hundreds of people on video at once need a media server in the middle. A version built for that lives on the `sfu-platform` branch of the project, ready for the day a server is set up.
