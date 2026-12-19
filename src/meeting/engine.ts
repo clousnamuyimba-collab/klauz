@@ -17,6 +17,7 @@ import {
 } from "./media";
 import { getSettings, turnServers, pickColor } from "../lib/storage";
 import { splitRoomId } from "../lib/ids";
+import { planGallery, type GalleryPlan } from "../lib/gallery";
 
 export const APP_ID = "klauz.meet/v1";
 
@@ -96,7 +97,7 @@ type Cmd =
 
 export type Phase = "connecting" | "waiting-host" | "waiting-room" | "locked" | "in" | "removed" | "ended" | "left" | "error";
 
-export type RemoteMedia = { cam?: MediaStream; screen?: MediaStream };
+export type RemoteMedia = { cam?: MediaStream; audio?: MediaStream; screen?: MediaStream };
 
 export type JoinOptions = {
   roomId: string;
@@ -165,7 +166,8 @@ export class Meeting {
   selfPeerId = "";
 
   // local media
-  rawStream: MediaStream | null = null; // the stream object peers receive (constant)
+  audioOut: MediaStream | null = null; // my microphone, sent to everyone in my room
+  videoOut: MediaStream | null = null; // my camera, sent only to people who have me on screen
   localPreview = new MediaStream(); // what we show ourselves
   private curAudio: MediaStreamTrack | null = null;
   private curVideo: MediaStreamTrack | null = null;
@@ -198,6 +200,7 @@ export class Meeting {
   private breakoutState!: ReturnType<Meeting["makeBreakouts"]>;
   private pollsState!: ReturnType<Meeting["makePolls"]>;
   private answersState!: ReturnType<Meeting["makeAnswers"]>;
+  private wantsState!: ReturnType<Meeting["makeWants"]>;
   private questionsState!: ReturnType<Meeting["makeQuestions"]>;
   private votesState!: ReturnType<Meeting["makeVotes"]>;
   private qaMetaState!: ReturnType<Meeting["makeQaMeta"]>;
@@ -277,13 +280,17 @@ export class Meeting {
     return this.room.makeUserState<PeerProfile>("profile", initial, { roles: "*" });
   }
   private makeSettings() {
-    return this.room.makeState<HostSettings>("settings", DEFAULT_SETTINGS, { roles: ["admin", "cohost"] });
+    return this.room.makeState<HostSettings>("settings", DEFAULT_SETTINGS, { roles: ["admin", "host", "cohost"] });
   }
   private makeBreakouts() {
-    return this.room.makeState<Breakouts>("breakouts", DEFAULT_BREAKOUTS, { roles: ["admin", "cohost"] });
+    return this.room.makeState<Breakouts>("breakouts", DEFAULT_BREAKOUTS, { roles: ["admin", "host", "cohost"] });
   }
   private makePolls() {
-    return this.room.makeState<Poll[]>("polls", [], { roles: ["admin", "cohost"] });
+    return this.room.makeState<Poll[]>("polls", [], { roles: ["admin", "host", "cohost"] });
+  }
+  private makeWants() {
+    // whose camera I want to receive (people on my current gallery page)
+    return this.room.makeUserState<string[]>("wants", [], { roles: "*" });
   }
   private makeAnswers() {
     return this.room.makeUserState<Record<string, number[]>>("answers", {}, { roles: "*" });
@@ -295,7 +302,7 @@ export class Meeting {
     return this.room.makeUserState<string[]>("votes", [], { roles: "*" });
   }
   private makeQaMeta() {
-    return this.room.makeState<QaMeta>("qa", {}, { roles: ["admin", "cohost"] });
+    return this.room.makeState<QaMeta>("qa", {}, { roles: ["admin", "host", "cohost"] });
   }
   private makeActions() {
     const r = this.room;
@@ -303,9 +310,9 @@ export class Meeting {
       chat: r.makeAction<ChatMsg>("chat"),
       react: r.makeAction<Reaction>("react"),
       caption: r.makeAction<Caption>("caption"),
-      cmd: r.makeAction<Cmd>("cmd", { roles: ["admin", "cohost"] }),
+      cmd: r.makeAction<Cmd>("cmd", { roles: ["admin", "host", "cohost"] }),
       qaPrivate: r.makeAction<{ qkey: string; text: string; name: string }>("qa-private", {
-        roles: ["admin", "cohost"],
+        roles: ["admin", "host", "cohost"],
       }),
       history: r.makeAction<null, { chat: ChatMsg[]; captions: Caption[] }>("history", { kind: "request" }),
     };
@@ -338,7 +345,8 @@ export class Meeting {
       }
       this.curAudio = audio;
       this.curVideo = video;
-      this.rawStream = new MediaStream([audio, video]);
+      this.audioOut = new MediaStream([audio]);
+      this.videoOut = new MediaStream([video]);
       this.refreshPreview();
 
       // 2) identity: the host uses their saved key; guests get a throwaway one
@@ -397,6 +405,7 @@ export class Meeting {
       this.breakoutState = this.makeBreakouts();
       this.pollsState = this.makePolls();
       this.answersState = this.makeAnswers();
+      this.wantsState = this.makeWants();
       this.questionsState = this.makeQuestions();
       this.votesState = this.makeVotes();
       this.qaMetaState = this.makeQaMeta();
@@ -417,6 +426,7 @@ export class Meeting {
       }
 
       this.timers.push(setInterval(() => this.tick(), 250));
+      window.addEventListener("resize", this.onResize);
       this.recompute();
     } catch (e) {
       this.phase = "error";
@@ -443,11 +453,13 @@ export class Meeting {
     });
     r.onPeerStream((stream, { peerId, userId, metadata }) => {
       this.peerUser.set(peerId, userId);
-      const kind = (metadata as { kind?: string } | undefined)?.kind === "screen" ? "screen" : "cam";
+      const k = (metadata as { kind?: string } | undefined)?.kind;
+      const kind: keyof RemoteMedia = k === "screen" ? "screen" : k === "audio" ? "audio" : "cam";
       const m = this.remote.get(peerId) ?? {};
       m[kind] = stream;
       this.remote.set(peerId, m);
-      if (kind === "cam") {
+      // audio comes on its own stream (older Klauz versions put it in the camera stream)
+      if (kind === "audio" || (kind === "cam" && stream.getAudioTracks().length)) {
         this.meters.get(peerId)?.stop();
         this.meters.set(peerId, makeLevelMeter(stream));
       }
@@ -467,6 +479,7 @@ export class Meeting {
     this.breakoutState.onChange(() => this.recompute());
     this.pollsState.onChange(() => this.bump());
     this.answersState.onChange(() => this.bump());
+    this.wantsState.onChange(() => this.syncMedia());
     this.questionsState.onChange(() => this.bump());
     this.votesState.onChange(() => this.bump());
     this.qaMetaState.onChange(() => this.bump());
@@ -542,10 +555,17 @@ export class Meeting {
     if (userId === this.selfUserId) return this.room.getRoles();
     return this.room.getRoles(userId);
   }
-  isHostUser = (userId: string) => this.rolesOf(userId).includes("admin") || userId === this.hostUserId;
+  isHostUser = (userId: string) => {
+    const r = this.rolesOf(userId);
+    return r.includes("admin") || r.includes("host") || userId === this.hostUserId;
+  };
   isCohostUser = (userId: string) => this.rolesOf(userId).includes("cohost");
   isPrivileged = (userId: string) => this.isHostUser(userId) || this.isCohostUser(userId);
   get isHost() {
+    return !!this.selfUserId && !this.opts.asGuest && this.isHostUser(this.selfUserId);
+  }
+  /** The meeting's creator: the only one who can grant roles and ban. */
+  get isCreator() {
     return !!this.selfUserId && this.selfUserId === this.hostUserId && !this.opts.asGuest;
   }
   get canModerate() {
@@ -645,6 +665,7 @@ export class Meeting {
       }
     }
 
+    this.computePlan();
     this.syncMedia();
     this.bump();
   }
@@ -666,12 +687,20 @@ export class Meeting {
   private syncMedia() {
     const targets = new Set(this.desiredTargets());
     const streams: [MediaStream, string][] = [];
-    if (this.rawStream) streams.push([this.rawStream, "cam"]);
+    if (this.audioOut) streams.push([this.audioOut, "audio"]);
+    if (this.videoOut) streams.push([this.videoOut, "cam"]);
     if (this.screenStream) streams.push([this.screenStream, "screen"]);
+    // Video goes only to people who have me on their screen (or whose app doesn't say).
+    const videoTargets = new Set([...targets].filter((pid) => {
+      const u = this.peerUser.get(pid);
+      const w = u ? this.wantsOf(u) : null;
+      return !w || w.includes(this.selfUserId);
+    }));
     for (const [stream, kind] of streams) {
+      const want = kind === "cam" ? videoTargets : targets;
       const sent = this.sentTo.get(stream) ?? new Set<string>();
-      const add = [...targets].filter((t) => !sent.has(t));
-      const remove = [...sent].filter((t) => !targets.has(t));
+      const add = [...want].filter((t) => !sent.has(t));
+      const remove = [...sent].filter((t) => !want.has(t));
       if (add.length) {
         add.forEach((t) => sent.add(t));
         this.room.addStream(stream, { target: add, metadata: { kind } }).catch(() => add.forEach((t) => sent.delete(t)));
@@ -715,6 +744,8 @@ export class Meeting {
     const now = Date.now();
     if (loudest && loudest !== this.activeSpeaker && now - this.speakerSince > 1500) {
       this.activeSpeaker = loudest;
+      this.recentSpeakers = [loudest, ...this.recentSpeakers.filter((x) => x !== loudest)].slice(0, 25);
+      if (this.view === "speakers") this.computePlan();
       this.speakerSince = now;
       changed = true;
     }
@@ -1088,12 +1119,102 @@ export class Meeting {
   }
   async remove(userId: string) {
     await this.sendCmd({ type: "remove", target: userId });
-    await this.room.ban(userId, { reason: "Removed by host" });
+    // Only the meeting's creator can ban (so they can't rejoin); other hosts just remove.
+    if (this.isCreator) await this.room.ban(userId, { reason: "Removed by host" }).catch(() => {});
   }
   async setCohost(userId: string, on: boolean) {
     if (on) await this.room.grantRole(userId, "cohost");
     else await this.room.revokeRole(userId, "cohost");
     this.bump();
+  }
+  /** Give someone full host controls (anyone can be made host). */
+  async setHost(userId: string, on: boolean) {
+    if (on) await this.room.grantRole(userId, "host");
+    else await this.room.revokeRole(userId, "host");
+    this.say(on ? `${this.profile(userId)?.name ?? "They"} can now host the meeting.` : "Host role removed.");
+    this.bump();
+  }
+
+  // ----- gallery: pages, active speakers, and whose video to receive -----
+  view: "gallery" | "speakers" = "gallery";
+  page = 0;
+  pageSize = Meeting.computePageSize();
+  pinned: string | null = null;
+  recentSpeakers: string[] = [];
+  plan: GalleryPlan = { page: 0, pageCount: 1, pageIdentities: [], subscribeVideo: new Set() };
+  private lastWants = "";
+  private wantsTimer: ReturnType<typeof setTimeout> | null = null;
+
+  private onResize = () => {
+    const n = Meeting.computePageSize();
+    if (n !== this.pageSize) {
+      this.pageSize = n;
+      this.computePlan();
+    }
+  };
+  static computePageSize() {
+    if (typeof window === "undefined") return 25;
+    // Test hook: localStorage "klauz.debug.pageSize" forces a page size.
+    const forced = Number(globalThis.localStorage?.getItem("klauz.debug.pageSize"));
+    if (forced > 0) return forced;
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    if (w < 600) return 6;
+    if (w < 1000 || h < 640) return 9;
+    if (w < 1400) return 16;
+    return 25;
+  }
+  wantsOf(userId: string): string[] | null {
+    if (!this.wantsState) return null;
+    const meta = this.wantsState.getMeta(userId);
+    return meta ? this.wantsState.get(userId) : null;
+  }
+  setPage(p: number) {
+    this.page = Math.max(0, p);
+    this.computePlan();
+  }
+  setView(v: "gallery" | "speakers") {
+    this.view = v;
+    this.page = 0;
+    this.computePlan();
+  }
+  pin(userId: string | null) {
+    this.pinned = userId;
+    this.computePlan();
+  }
+  computePlan() {
+    const people = this.roomPeople();
+    this.plan = planGallery({
+      people: people.map(({ userId, p, self }) => ({
+        identity: userId,
+        isLocal: self,
+        hasCamera: p.cam,
+        isScreenSharing: p.screen,
+        role: this.isHostUser(userId) ? "host" : this.isCohostUser(userId) ? "cohost" : "participant",
+        joinedAt: p.joinedAt,
+        handRaisedAt: p.hand,
+      })),
+      page: this.page,
+      pageSize: this.pageSize,
+      view: this.view,
+      activeSpeakers: this.recentSpeakers,
+      pinned: this.pinned ? [this.pinned] : [],
+      spotlight: this.settings.spotlight,
+    });
+    this.page = this.plan.page;
+    // Tell others whose video I want (debounced so paging fast doesn't spam).
+    const wants = [...this.plan.subscribeVideo].sort();
+    const key = wants.join(",");
+    if (key !== this.lastWants && this.wantsState) {
+      this.lastWants = key;
+      if (this.wantsTimer) clearTimeout(this.wantsTimer);
+      this.wantsTimer = setTimeout(() => void this.wantsState.set(wants).catch(() => {}), 250);
+    }
+    this.bump();
+  }
+  /** Should this person's camera be shown on my screen right now? */
+  showsVideo(userId: string) {
+    return userId === this.selfUserId || this.plan.subscribeVideo.has(userId);
   }
   async spotlight(userId: string, add: boolean) {
     await this.settingsState.set((s) => ({
@@ -1183,10 +1304,12 @@ export class Meeting {
     this.stopCaptions();
     this.timers.forEach(clearInterval);
     this.timers = [];
+    window.removeEventListener("resize", this.onResize);
     this.meters.forEach((m) => m.stop());
     this.meters.clear();
     this.screenStream?.getTracks().forEach((t) => t.stop());
-    this.rawStream?.getTracks().forEach((t) => t.stop());
+    this.audioOut?.getTracks().forEach((t) => t.stop());
+    this.videoOut?.getTracks().forEach((t) => t.stop());
     this.curVideo?.stop();
     this.curAudio?.stop();
     this.realMic?.stop();

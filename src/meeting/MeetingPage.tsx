@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Meeting } from "./engine";
 import { getCamera, getMic, listDevices, makeLevelMeter } from "./media";
 import { MeetingRecorder, type RecSource } from "./recorder";
-import { Stage, type Layout } from "./ui/Stage";
+import { Stage } from "./ui/Stage";
 import { Avatar, Icon, RemoteAudio, Video, copy, useMeeting } from "./ui/common";
 import { ChatPanel, ParticipantsPanel } from "./ui/PeoplePanels";
 import { BreakoutPanel, PollsPanel, QaPanel } from "./ui/EngagePanels";
@@ -38,6 +38,7 @@ export function MeetingPage(props: Props) {
             asGuest: opts.asGuest,
             relays: props.relays,
           });
+          if (localStorage.getItem("klauz.debug.pageSize")) (window as unknown as { __meeting: Meeting }).__meeting = m;
           m.ensureAudio();
           void m.join();
           setMeeting(m);
@@ -218,8 +219,6 @@ const EMOJIS = ["👍", "👏", "❤️", "😂", "😮", "🎉"];
 function InMeeting({ m, onEnd }: { m: Meeting; onEnd: () => void }) {
   useMeeting(m);
   const [panel, setPanel] = useState<PanelName>(null);
-  const [layout, setLayout] = useState<Layout>("gallery");
-  const [pinned, setPinned] = useState<string | null>(null);
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [leaveOpen, setLeaveOpen] = useState(false);
@@ -262,6 +261,8 @@ function InMeeting({ m, onEnd }: { m: Meeting; onEnd: () => void }) {
       if (!e.altKey) return;
       if (e.key.toLowerCase() === "a") void m.setMic(!m.micOn);
       if (e.key.toLowerCase() === "v") void m.setCam(!m.camOn);
+      if (e.key === "ArrowRight") m.setPage(m.plan.page + 1);
+      if (e.key === "ArrowLeft") m.setPage(m.plan.page - 1);
     };
     window.addEventListener("keydown", h);
     return () => window.removeEventListener("keydown", h);
@@ -271,11 +272,24 @@ function InMeeting({ m, onEnd }: { m: Meeting; onEnd: () => void }) {
   const title = s.title;
   const link = joinLink(m.roomId, m.passcode, m.relays);
 
+  // Record the tiles on screen plus everyone's audio.
+  const streamCache = useRef(new Map<string, MediaStream>());
+  const combine = (...streams: (MediaStream | undefined | null)[]) => {
+    const tracks = streams.flatMap((x) => x?.getTracks() ?? []).filter((t, i, a) => a.indexOf(t) === i);
+    if (!tracks.length) return null;
+    const key = tracks.map((t) => t.id).join("|");
+    let st = streamCache.current.get(key);
+    if (!st) streamCache.current.set(key, (st = new MediaStream(tracks)));
+    return st;
+  };
   const recSources = (): RecSource[] => {
     const out: RecSource[] = [];
+    const onPage = new Set(m.plan.pageIdentities);
     for (const { userId, p, self } of m.roomPeople()) {
-      const media = self ? { cam: m.selfStream() ?? undefined, screen: m.screenStream ?? undefined } : m.mediaOf(userId);
-      out.push({ key: userId + ":cam", label: p.name, stream: media.cam ?? null, kind: "cam", camOn: p.cam, color: p.color });
+      const media = self ? { cam: m.selfStream() ?? undefined, audio: undefined, screen: m.screenStream ?? undefined } : m.mediaOf(userId);
+      const stream = combine(media.cam, media.audio);
+      if (onPage.has(userId)) out.push({ key: userId + ":cam", label: p.name, stream, kind: "cam", camOn: p.cam && m.showsVideo(userId), color: p.color });
+      else if (p.mic) out.push({ key: userId + ":audio", label: p.name, stream: combine(media.audio), kind: "audio", camOn: false, color: p.color });
       if (p.screen) out.push({ key: userId + ":screen", label: p.name, stream: (media.screen as MediaStream) ?? null, kind: "screen", camOn: true, color: p.color });
     }
     return out;
@@ -324,7 +338,7 @@ function InMeeting({ m, onEnd }: { m: Meeting; onEnd: () => void }) {
           const media = m.mediaOf(x.userId);
           return (
             <span key={x.userId} hidden>
-              <RemoteAudio stream={media.cam} />
+              <RemoteAudio stream={media.audio ?? media.cam} />
               {x.p.screen && <RemoteAudio stream={media.screen} />}
             </span>
           );
@@ -349,14 +363,21 @@ function InMeeting({ m, onEnd }: { m: Meeting; onEnd: () => void }) {
           <span className="muted mono">
             {Math.floor(elapsed / 60)}:{String(elapsed % 60).padStart(2, "0")}
           </span>
-          <button className="icon-btn" title={layout === "gallery" ? "Speaker view" : "Gallery view"} onClick={() => setLayout(layout === "gallery" ? "speaker" : "gallery")}>
-            <Icon name={layout === "gallery" ? "speaker" : "grid"} />
-          </button>
+          <div className="seg" role="group" aria-label="Layout">
+            <button className={m.view === "gallery" ? "on" : ""} onClick={() => m.setView("gallery")} title="Gallery (pages of tiles)">
+              <Icon name="grid" size={16} />
+              <span>Gallery</span>
+            </button>
+            <button className={m.view === "speakers" ? "on" : ""} onClick={() => m.setView("speakers")} title="Active speakers">
+              <Icon name="speaker" size={16} />
+              <span>Speakers</span>
+            </button>
+          </div>
         </div>
       </header>
 
       <main className="stage-wrap">
-        <Stage m={m} layout={layout} pinned={pinned} setPinned={setPinned} />
+        <Stage m={m} />
         <CaptionOverlay m={m} />
         <div className="reactions-layer" aria-hidden>
           {m.reactions.map((r, i) => (
@@ -572,7 +593,7 @@ function InfoPanel({ m, link, onClose }: { m: Meeting; link: string; onClose: ()
         </div>
         <Diagnostics m={m} />
         <p className="muted small">
-          KlauzMeet meetings run directly between browsers, so they work best with up to about 6 people on video (more with cameras off).
+          KlauzMeet meetings run directly between browsers, so they work best with up to about 10–15 people on video (more with cameras off).
         </p>
       </div>
     </aside>

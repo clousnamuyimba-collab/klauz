@@ -3,73 +3,77 @@ import type { Meeting, PeerProfile } from "../engine";
 import { Avatar, Icon, Video, useMeeting } from "./common";
 import { getSettings } from "../../lib/storage";
 
-export type Layout = "gallery" | "speaker";
-
 type TileData = { key: string; userId: string; p: PeerProfile; self: boolean; kind: "cam" | "screen"; stream: MediaStream | null | undefined };
 
-export function Stage({ m, layout, pinned, setPinned }: { m: Meeting; layout: Layout; pinned: string | null; setPinned: (u: string | null) => void }) {
+export function Stage({ m }: { m: Meeting }) {
   useMeeting(m);
   const people = m.roomPeople();
+  const byId = new Map(people.map((x) => [x.userId, x]));
   const mirror = getSettings().mirrorSelf;
+  const pinned = m.pinned;
+  const setPinned = (u: string | null) => m.pin(u);
+  const plan = m.plan;
 
-  const cams: TileData[] = people.map(({ userId, p, self }) => ({
-    key: userId + ":cam",
-    userId,
-    p,
-    self,
-    kind: "cam",
-    stream: self ? m.localPreview : m.mediaOf(userId).cam,
-  }));
+  const camTile = (userId: string): TileData | null => {
+    const x = byId.get(userId);
+    if (!x) return null;
+    return {
+      key: userId + ":cam",
+      userId,
+      p: x.p,
+      self: x.self,
+      kind: "cam",
+      // only people on my screen send me their video
+      stream: x.self ? m.localPreview : m.showsVideo(userId) ? m.mediaOf(userId).cam : undefined,
+    };
+  };
+  const tiles = plan.pageIdentities.map(camTile).filter((t): t is TileData => !!t);
   const screens: TileData[] = people
     .filter(({ p }) => p.screen)
-    .map(({ userId, p, self }) => ({
-      key: userId + ":screen",
-      userId,
-      p,
-      self,
-      kind: "screen",
-      stream: self ? m.screenStream : m.mediaOf(userId).screen,
-    }));
-
-  const spot = m.settings.spotlight.filter((u) => people.some((x) => x.userId === u));
-  let main: TileData[] = [];
-  if (screens.length) main = [screens[screens.length - 1]];
-  else if (pinned && cams.some((c) => c.userId === pinned)) main = cams.filter((c) => c.userId === pinned);
-  else if (spot.length) main = cams.filter((c) => spot.includes(c.userId));
-  else if (layout === "speaker" && cams.length > 1) {
-    const sp = m.activeSpeaker && m.activeSpeaker !== m.selfUserId ? m.activeSpeaker : cams.find((c) => !c.self)?.userId;
-    main = cams.filter((c) => c.userId === sp);
-  }
+    .map(({ userId, p, self }) => ({ key: userId + ":screen", userId, p, self, kind: "screen", stream: self ? m.screenStream : m.mediaOf(userId).screen }));
 
   const tileProps = { m, mirror, pinned, setPinned };
+  const pager =
+    plan.pageCount > 1 && m.view === "gallery" ? (
+      <div className="pager">
+        <button className="icon-btn" disabled={plan.page === 0} onClick={() => m.setPage(plan.page - 1)} aria-label="Previous page">
+          ‹
+        </button>
+        <span>
+          Page {plan.page + 1} of {plan.pageCount}
+        </span>
+        <button className="icon-btn" disabled={plan.page >= plan.pageCount - 1} onClick={() => m.setPage(plan.page + 1)} aria-label="Next page">
+          ›
+        </button>
+      </div>
+    ) : null;
 
-  if (!main.length) {
-    const n = cams.length;
-    const cols = n <= 1 ? 1 : n <= 4 ? 2 : n <= 9 ? 3 : n <= 16 ? 4 : 5;
+  if (screens.length) {
+    const main = screens[screens.length - 1];
     return (
-      <div className="stage gallery" style={{ ["--cols" as string]: cols }}>
-        {cams.map((t) => (
-          <Tile key={t.key} t={t} {...tileProps} />
-        ))}
+      <div className="stage focus">
+        <div className="main-area n1">
+          <Tile t={main} big {...tileProps} />
+        </div>
+        <div className="filmstrip">
+          {tiles.slice(0, 8).map((t) => (
+            <Tile key={t.key} t={t} {...tileProps} />
+          ))}
+        </div>
+        {pager}
       </div>
     );
   }
 
-  const rest = [...screens.filter((s) => !main.includes(s)), ...cams.filter((c) => !main.includes(c))];
+  const n = tiles.length;
+  const cols = n <= 1 ? 1 : n <= 4 ? 2 : n <= 9 ? 3 : n <= 16 ? 4 : 5;
   return (
-    <div className="stage focus">
-      <div className={`main-area n${main.length}`}>
-        {main.map((t) => (
-          <Tile key={t.key} t={t} big {...tileProps} />
-        ))}
-      </div>
-      {rest.length > 0 && (
-        <div className="filmstrip">
-          {rest.map((t) => (
-            <Tile key={t.key} t={t} {...tileProps} />
-          ))}
-        </div>
-      )}
+    <div className="stage gallery" style={{ ["--cols" as string]: cols }}>
+      {tiles.map((t) => (
+        <Tile key={t.key} t={t} {...tileProps} />
+      ))}
+      {pager}
+      {m.view === "speakers" && n <= 1 && <div className="stage-hint">People who speak will appear here.</div>}
     </div>
   );
 }

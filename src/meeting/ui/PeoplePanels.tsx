@@ -2,17 +2,94 @@ import { useEffect, useRef, useState } from "react";
 import type { Meeting } from "../engine";
 import { Avatar, Icon, Panel, fmtTime, useMeeting } from "./common";
 
+const ROW = 52;
+
+/** Draws only the rows in view, so long participant lists stay fast. */
+function VirtualList<T>({ items, render, height, keyOf }: { items: T[]; render: (x: T) => React.ReactNode; height: number; keyOf: (x: T) => string }) {
+  const [top, setTop] = useState(0);
+  const start = Math.max(0, Math.floor(top / ROW) - 5);
+  const end = Math.min(items.length, Math.ceil((top + height) / ROW) + 5);
+  return (
+    <div className="vlist" style={{ height }} onScroll={(e) => setTop((e.target as HTMLDivElement).scrollTop)}>
+      <div style={{ height: items.length * ROW, position: "relative" }}>
+        {items.slice(start, end).map((x, i) => (
+          <div key={keyOf(x)} className="vrow" style={{ top: (start + i) * ROW, height: ROW }}>
+            {render(x)}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+type Filter = "all" | "hands" | "hosts" | "unmuted";
+
 export function ParticipantsPanel({ m, onClose }: { m: Meeting; onClose: () => void }) {
   useMeeting(m);
   const [menu, setMenu] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(m.me?.name ?? "");
+  const [q, setQ] = useState("");
+  const [filter, setFilter] = useState<Filter>("all");
+  const [listH, setListH] = useState(360);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const ro = new ResizeObserver(() => box.current && setListH(Math.max(180, box.current.clientHeight)));
+    if (box.current) ro.observe(box.current);
+    return () => ro.disconnect();
+  }, []);
   const mod = m.canModerate;
   const s = m.settings;
   const waiting = m.waitingPeople();
   const inside = m.people().filter((x) => m.isAdmitted(x.userId));
   const b = m.breakouts;
   const raised = inside.filter((x) => x.p.hand).length;
+  type Row = (typeof inside)[number];
+
+  const needle = q.trim().toLowerCase();
+  let shown = inside;
+  if (filter === "hands") shown = shown.filter((x) => x.p.hand).sort((a, c) => a.p.hand - c.p.hand);
+  if (filter === "hosts") shown = shown.filter((x) => m.isPrivileged(x.userId));
+  if (filter === "unmuted") shown = shown.filter((x) => x.p.mic);
+  if (needle) shown = shown.filter((x) => x.p.name.toLowerCase().includes(needle));
+  if (filter !== "hands") {
+    const rank = (x: Row) => (x.self ? 0 : m.isHostUser(x.userId) ? 1 : m.isCohostUser(x.userId) ? 2 : x.p.hand ? 3 : 4);
+    shown = [...shown].sort((a, c) => rank(a) - rank(c) || a.p.name.localeCompare(c.p.name));
+  }
+
+  const row = ({ userId, p, self }: Row) => {
+    const host = m.isHostUser(userId);
+    const cohost = m.isCohostUser(userId);
+    return (
+      <div className="person">
+        <Avatar name={p.name} color={p.color} size={32} />
+        <div className="grow">
+          <div className="pname">
+            {p.name}
+            {self && " (You)"}
+          </div>
+          <div className="sub">
+            {m.isCreator && self ? "Host (creator)" : host ? "Host" : cohost ? "Co-host" : ""}
+            {b.open && p.room >= 0 ? ` · ${b.rooms[p.room] ?? "Breakout"}` : ""}
+          </div>
+        </div>
+        {p.hand > 0 && <span title={`Hand raised ${fmtTime(p.hand)}`}>✋</span>}
+        {p.screen && <Icon name="share" size={16} />}
+        <span className={p.cam ? "" : "dim"}>
+          <Icon name={p.cam ? "cam" : "camOff"} size={16} />
+        </span>
+        <span className={p.mic ? "" : "dim red"}>
+          <Icon name={p.mic ? "mic" : "micOff"} size={16} />
+        </span>
+        {(mod || self) && (
+          <button className="icon-btn" onClick={() => setMenu(menu === userId ? null : userId)} aria-label={`More for ${p.name}`}>
+            <Icon name="more" size={18} />
+          </button>
+        )}
+      </div>
+    );
+  };
+  const target = menu ? inside.find((x) => x.userId === menu) : undefined;
 
   return (
     <Panel title={`Participants (${inside.length})`} onClose={onClose}>
@@ -24,7 +101,7 @@ export function ParticipantsPanel({ m, onClose }: { m: Meeting; onClose: () => v
               Admit all
             </button>
           </div>
-          {waiting.map((w) => (
+          {waiting.slice(0, 20).map((w) => (
             <div key={w.userId} className="row between person">
               <span>{w.p.name}</span>
               <div className="row gap-s">
@@ -37,73 +114,74 @@ export function ParticipantsPanel({ m, onClose }: { m: Meeting; onClose: () => v
               </div>
             </div>
           ))}
+          {waiting.length > 20 && <p className="muted small">+{waiting.length - 20} more waiting</p>}
         </section>
       )}
 
-      <ul className="people">
-        {inside.map(({ userId, p, self }) => {
-          const host = m.isHostUser(userId);
-          const cohost = m.isCohostUser(userId);
-          return (
-            <li key={userId} className="person">
-              <Avatar name={p.name} color={p.color} size={32} />
-              <div className="grow">
-                <div className="pname">
-                  {p.name}
-                  {self && " (You)"}
-                </div>
-                <div className="sub">
-                  {host ? "Host" : cohost ? "Co-host" : ""}
-                  {b.open && p.room >= 0 ? ` · ${b.rooms[p.room] ?? "Breakout"}` : ""}
-                </div>
-              </div>
-              {p.hand > 0 && <span title="Hand raised">✋</span>}
-              {p.screen && <Icon name="share" size={16} />}
-              <span className={p.cam ? "" : "dim"}>
-                <Icon name={p.cam ? "cam" : "camOff"} size={16} />
-              </span>
-              <span className={p.mic ? "" : "dim red"}>
-                <Icon name={p.mic ? "mic" : "micOff"} size={16} />
-              </span>
-              {(mod || self) && (
-                <div className="menu-wrap">
-                  <button className="icon-btn" onClick={() => setMenu(menu === userId ? null : userId)} aria-label="More">
-                    <Icon name="more" size={18} />
+      <input className="search" placeholder="Search people…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search participants" />
+      <div className="chips">
+        {(
+          [
+            ["all", `All ${inside.length}`],
+            ["hands", `✋ ${raised}`],
+            ["hosts", "Hosts"],
+            ["unmuted", "Unmuted"],
+          ] as [Filter, string][]
+        ).map(([k, label]) => (
+          <button key={k} className={`chip ${filter === k ? "on" : ""}`} onClick={() => setFilter(k)}>
+            {label}
+          </button>
+        ))}
+      </div>
+      <div ref={box} className="vlist-box">
+        {shown.length === 0 ? <p className="muted center">Nobody here.</p> : <VirtualList items={shown} render={row} height={listH} keyOf={(x) => x.userId} />}
+      </div>
+
+      {target && (
+        <div className="menu sheet" role="menu" onClick={() => setMenu(null)}>
+          <div className="sheet-title">{target.p.name}</div>
+          {(() => {
+            const { userId, p, self } = target;
+            const host = m.isHostUser(userId);
+            const cohost = m.isCohostUser(userId);
+            const creator = userId === m.hostUserId;
+            return (
+              <>
+                {self && <button onClick={() => setEditing(true)}>Rename</button>}
+                {self && p.hand > 0 && <button onClick={() => m.toggleHand()}>Lower my hand</button>}
+                {mod && !self && p.mic && <button onClick={() => m.muteUser(userId)}>Mute</button>}
+                {mod && !self && !p.mic && <button onClick={() => m.askUnmute(userId)}>Ask to unmute</button>}
+                {mod && !self && p.cam && <button onClick={() => m.stopVideo(userId)}>Stop video</button>}
+                {mod && !self && p.screen && <button onClick={() => m.stopShareOf(userId)}>Stop screen share</button>}
+                {mod && !self && p.hand > 0 && <button onClick={() => m.lowerHand(userId)}>Lower hand</button>}
+                {mod &&
+                  (s.spotlight.includes(userId) ? (
+                    <button onClick={() => m.spotlight(userId, false)}>Remove spotlight</button>
+                  ) : (
+                    <>
+                      <button onClick={() => m.updateSettings({ spotlight: [userId] })}>Spotlight for everyone</button>
+                      {s.spotlight.length > 0 && <button onClick={() => m.spotlight(userId, true)}>Add spotlight</button>}
+                    </>
+                  ))}
+                {m.isCreator && !self && !creator && (
+                  <>
+                    <button onClick={() => m.setHost(userId, !m.rolesOf(userId).includes("host"))}>
+                      {m.rolesOf(userId).includes("host") ? "Remove host role" : "Make host"}
+                    </button>
+                    {!host && <button onClick={() => m.setCohost(userId, !cohost)}>{cohost ? "Remove co-host" : "Make co-host"}</button>}
+                  </>
+                )}
+                {mod && !self && !creator && (m.isCreator || !host) && (
+                  <button className="danger" onClick={() => confirm(`Remove ${p.name} from the meeting?`) && m.remove(userId)}>
+                    Remove
                   </button>
-                  {menu === userId && (
-                    <div className="menu" onClick={() => setMenu(null)}>
-                      {self && <button onClick={() => setEditing(true)}>Rename</button>}
-                      {self && p.hand > 0 && <button onClick={() => m.toggleHand()}>Lower my hand</button>}
-                      {mod && !self && p.mic && <button onClick={() => m.muteUser(userId)}>Mute</button>}
-                      {mod && !self && !p.mic && <button onClick={() => m.askUnmute(userId)}>Ask to unmute</button>}
-                      {mod && !self && p.cam && <button onClick={() => m.stopVideo(userId)}>Stop video</button>}
-                      {mod && !self && p.screen && <button onClick={() => m.stopShareOf(userId)}>Stop screen share</button>}
-                      {mod && !self && p.hand > 0 && <button onClick={() => m.lowerHand(userId)}>Lower hand</button>}
-                      {mod &&
-                        (s.spotlight.includes(userId) ? (
-                          <button onClick={() => m.spotlight(userId, false)}>Remove spotlight</button>
-                        ) : (
-                          <>
-                            <button onClick={() => m.updateSettings({ spotlight: [userId] })}>Spotlight for everyone</button>
-                            {s.spotlight.length > 0 && <button onClick={() => m.spotlight(userId, true)}>Add spotlight</button>}
-                          </>
-                        ))}
-                      {m.isHost && !self && !host && (
-                        <button onClick={() => m.setCohost(userId, !cohost)}>{cohost ? "Remove co-host" : "Make co-host"}</button>
-                      )}
-                      {mod && !self && !host && (
-                        <button className="danger" onClick={() => confirm(`Remove ${p.name} from the meeting?`) && m.remove(userId)}>
-                          Remove
-                        </button>
-                      )}
-                    </div>
-                  )}
-                </div>
-              )}
-            </li>
-          );
-        })}
-      </ul>
+                )}
+                <button>Cancel</button>
+              </>
+            );
+          })()}
+        </div>
+      )}
 
       {editing && (
         <form

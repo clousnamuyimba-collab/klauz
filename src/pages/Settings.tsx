@@ -2,6 +2,7 @@ import { useState } from "react";
 import { getProfile, getSettings, saveProfile, saveSettings, pickColor, turnServers } from "../lib/storage";
 import { askClaude, AiError } from "../lib/ai";
 import { Toggle } from "../meeting/ui/PeoplePanels";
+import { DeviceLinkCard } from "./DeviceLink";
 
 const LANGS = [
   ["en-US", "English (US)"],
@@ -133,6 +134,8 @@ export function SettingsPage() {
           Run a connection test →
         </a>
       </section>
+
+      <DeviceLinkCard />
 
       <div className="row gap-s">
         <button className="btn primary big" onClick={save}>

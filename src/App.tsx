@@ -1,3 +1,4 @@
+import { DeviceClaimPage } from "./pages/DeviceLink";
 import { useEffect, useState } from "react";
 import { Home } from "./pages/Home";
 import { MeetingsPage, SchedulePage } from "./pages/Schedule";
@@ -68,6 +69,9 @@ export function App() {
       break;
     case "help":
       page = <HelpPage slug={arg} />;
+      break;
+    case "device":
+      page = <DeviceClaimPage encoded={arg ?? ""} />;
       break;
     case "selftest":
       page = <SelfTest />;

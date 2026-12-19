@@ -4,7 +4,7 @@
 
 import { getAudioContext } from "./media";
 
-export type RecSource = { key: string; label: string; stream: MediaStream | null; kind: "cam" | "screen"; camOn: boolean; color: string };
+export type RecSource = { key: string; label: string; stream: MediaStream | null; kind: "cam" | "screen" | "audio"; camOn: boolean; color: string };
 
 export function pickMime(): string {
   const options = [
@@ -104,7 +104,7 @@ export class MeetingRecorder {
     g.fillStyle = "#0b1020";
     g.fillRect(0, 0, W, H);
     const screen = sources.find((s) => s.kind === "screen" && s.stream);
-    const cams = sources.filter((s) => s.kind === "cam");
+    const cams = sources.filter((s) => s.kind === "cam").slice(0, 25);
     if (screen) {
       const stripW = cams.length ? 240 : 0;
       this.tile(screen, 0, 0, W - stripW, H, true);

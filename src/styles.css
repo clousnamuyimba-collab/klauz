@@ -313,3 +313,26 @@ details summary { cursor: pointer; }
   .ellipsis { max-width: 45vw; }
   .alone { flex-direction: column; width: 90%; }
 }
+
+/* Paged gallery */
+.stage { position: relative; }
+.pager { position: absolute; left: 50%; bottom: 0.5rem; transform: translateX(-50%); display: flex; align-items: center; gap: 0.5rem; background: rgba(15, 23, 42, 0.85); border: 1px solid #334155; border-radius: 999px; padding: 0.15rem 0.6rem; color: #e2e8f0; font-size: 0.85rem; z-index: 5; }
+.pager .icon-btn { font-size: 1.3rem; line-height: 1; min-width: 2rem; }
+.pager .icon-btn:disabled { opacity: 0.35; cursor: default; }
+.stage-hint { position: absolute; top: 0.75rem; left: 50%; transform: translateX(-50%); color: #94a3b8; font-size: 0.85rem; }
+.seg { display: inline-flex; border: 1px solid #334155; border-radius: 10px; overflow: hidden; }
+.seg button { background: transparent; color: #cbd5e1; border: 0; padding: 0.3rem 0.6rem; display: inline-flex; align-items: center; gap: 0.3rem; cursor: pointer; font-size: 0.85rem; }
+.seg button.on { background: #2563eb; color: #fff; }
+@media (max-width: 640px) { .seg button span { display: none; } }
+
+/* Participants list */
+.search { width: 100%; margin: 0.25rem 0 0.4rem; }
+.chips { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-bottom: 0.4rem; }
+.chip { border: 1px solid #334155; background: transparent; color: inherit; border-radius: 999px; padding: 0.15rem 0.65rem; font-size: 0.8rem; cursor: pointer; }
+.chip.on { background: #2563eb; border-color: #2563eb; color: #fff; }
+.vlist-box { flex: 1; min-height: 180px; }
+.vlist { overflow-y: auto; }
+.vrow { position: absolute; left: 0; right: 0; display: flex; align-items: center; }
+.vrow .person { display: flex; align-items: center; gap: 0.5rem; width: 100%; padding: 0 0.25rem; }
+.menu.sheet { position: fixed; left: 50%; bottom: 1rem; top: auto; right: auto; transform: translateX(-50%); z-index: 60; min-width: 260px; max-height: 70vh; overflow-y: auto; }
+.sheet-title { font-weight: 600; padding: 0.4rem 0.6rem; border-bottom: 1px solid #334155; margin-bottom: 0.2rem; }
