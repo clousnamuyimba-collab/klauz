@@ -111,7 +111,7 @@ export function App() {
       </header>
       <main>{page}</main>
       <footer className="foot muted small">
-        KlauzMeet · free, peer-to-peer video meetings · no accounts, no servers ·{" "}
+        KlauzMeet · AI-powered, peer-to-peer video meetings · no accounts, no servers ·{" "}
         <a href="https://github.com/clousnamuyimba-collab/klauz" target="_blank" rel="noopener noreferrer">
           Source
         </a>

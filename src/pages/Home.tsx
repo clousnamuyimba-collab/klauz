@@ -40,11 +40,12 @@ export function Home() {
           <h1>
             <span className="grad">KlauzMeet</span>
             <br />
-            Video meetings, right in your browser.
+            AI-powered video meetings, right in your browser.
           </h1>
           <p className="lead">
-            Free, with no sign-up, no download and no time limit. Your call travels straight between the people in it, encrypted
-            end to end, with presenting, chat, shared notes, polls, breakout rooms, recording and AI help built in.
+            Powered by AI: KlauzMeet AI, built on Claude, catches you up if you arrive late, pulls out the action items and writes
+            the summary when you're done, while live captions put every word on screen. It's free, with no sign-up, no download and
+            no time limit, and your call travels straight between the people in it, encrypted end to end.
           </p>
         </div>
         <div className="hero-actions">
@@ -113,6 +114,7 @@ export function Home() {
 
       <section className="features">
         {[
+          ["ai", "Powered by AI", "KlauzMeet AI catches you up, lists action items and writes the summary. Add your Claude key in Settings to switch it on."],
           ["cam", "Gallery & speakers", "Pages of up to 25 faces, or follow whoever is talking. Pin and spotlight anyone."],
           ["share", "Present smoothly", "Share a tab, window or screen with sound, switch tabs on the fly, and keep your audience in view."],
           ["shield", "Anyone can host", "Waiting room, passcodes, lock, mute all and remove. Make others hosts, and host from your phone."],
@@ -121,7 +123,6 @@ export function Home() {
           ["rooms", "Breakout rooms", "Split up automatically or by choice, with timers, and speak to every room at once."],
           ["notes", "Shared notes", "One page the whole group types into together, plus chat that's kept for each meeting."],
           ["cc", "Live captions", "Words on screen as people speak, with a transcript to download."],
-          ["ai", "KlauzMeet AI", "Catch up, list action items and get a summary, powered by Claude."],
           ["record", "Recording", "Saved straight to your device as MP4, with an audio file for each voice if you want it."],
         ].map(([ic, t, d]) => (
           <div key={t} className="feature">
