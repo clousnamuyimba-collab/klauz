@@ -30,7 +30,8 @@ jobs:
       - run: npm test
       - run: npm run build
         env:
-          KLAUZ_BASE: /${{ github.event.repository.name }}/
+          # A site repo named <owner>.github.io lives at the root of its address
+          KLAUZ_BASE: ${{ endsWith(github.event.repository.name, '.github.io') && '/' || format('/{0}/', github.event.repository.name) }}
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
         with:
           path: dist
