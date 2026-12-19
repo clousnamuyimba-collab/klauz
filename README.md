@@ -75,4 +75,4 @@ npx deno check supabase/functions/*/index.ts
 
 ## License
 
-Code: MIT. Guide text in `docs/`: CC BY 4.0 (see [LICENSE](LICENSE)). KlauzMeet isn't affiliated with Zoom; the guides in `docs/` describe Zoom's features.
+Code: MIT (see [LICENSE](LICENSE)).

@@ -1,6 +1,6 @@
 import { marked } from "marked";
 
-// The Zoom guides in /docs are bundled into the app as a help library.
+// Extra KlauzMeet guides in /docs are bundled into the app as the help center.
 const docs = import.meta.glob("../../docs/*.md", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
 const bySlug = Object.fromEntries(
   Object.entries(docs)
@@ -54,14 +54,7 @@ const KLAUZ_GUIDE = `# Using KlauzMeet
 Run **Settings → Run a connection test**. KlauzMeet sets up relay servers automatically for strict mobile and office networks.
 `;
 
-const TITLES: Record<string, string> = {
-  "01-feature-overview": "Zoom Workplace feature overview",
-  "02-power-user-tips": "Zoom power-user tips",
-  "03-make-webhooks": "Zoom webhooks with Make.com",
-  "04-dual-stream-recording": "Zoom dual-stream recording",
-  "05-zoom-scheduler": "Zoom Scheduler",
-  SOURCES: "Sources",
-};
+const titleOf = (slug: string) => (bySlug[slug].match(/^#\s+(.+)$/m)?.[1] ?? slug).trim();
 
 function render(md: string) {
   const html = marked.parse(md, { async: false }) as string;
@@ -87,12 +80,11 @@ export function HelpPage({ slug }: { slug?: string }) {
         <a href="#/help" className={!slug ? "on" : ""}>
           Using KlauzMeet
         </a>
-        <div className="muted small help-sep">Zoom guides</div>
         {Object.keys(bySlug)
           .sort()
           .map((s) => (
             <a key={s} href={`#/help/${s}`} className={slug === s ? "on" : ""}>
-              {TITLES[s] ?? s}
+              {titleOf(s)}
             </a>
           ))}
       </nav>
