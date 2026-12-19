@@ -20,7 +20,7 @@ const CSP = [
 ].join("; ");
 // Copyright notice stamped at the top of every published script.
 const NOTICE =
-  "/*! KlauzMeet (c) 2026 clousnamuyimba-collab. All rights reserved. Proprietary: copying, hosting or redistributing without written permission is prohibited. Official site: https://clousnamuyimba-collab.github.io/klauz/ */\n";
+  "/*! KlauzMeet (c) 2026 clousnamuyimba-collab. All rights reserved. Proprietary: copying, hosting or redistributing without written permission is prohibited. Official site: https://klauzmeet.github.io/ */\n";
 const notice = (): Plugin => ({
   name: "klauz-notice",
   apply: "build",

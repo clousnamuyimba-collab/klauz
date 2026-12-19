@@ -1,3 +1,4 @@
+import { MovedPage, MoveInPage, OLD_HOST } from "./pages/Move";
 import { isOfficialHost } from "./lib/official";
 import { FramedNotice, UnauthorizedCopy } from "./components/CopyGuard";
 import { UnlockHostScreen, useHostKeyState } from "./components/HostKeyLock";
@@ -35,6 +36,7 @@ function parse(hash: string) {
 export function App() {
   if (!isOfficialHost()) return <UnauthorizedCopy />;
   if (isFramed()) return <FramedNotice />;
+  if (location.hostname === OLD_HOST) return <MovedPage />;
   return <OfficialApp />;
 }
 
@@ -51,6 +53,7 @@ function OfficialApp() {
   const { parts, q } = parse(hash);
   const [route, arg] = parts;
   const { locked } = useHostKeyState();
+  if (route === "move") return <MoveInPage encoded={arg ?? ""} />;
   // A PIN-locked host key must be unlocked first (booking pages and help stay open to everyone).
   if (locked && !["book", "help", "device"].includes(route ?? "")) return <UnlockHostScreen />;
 
@@ -132,7 +135,7 @@ function OfficialApp() {
       <main>{page}</main>
       <footer className="foot muted small">
         KlauzMeet · AI-powered, peer-to-peer video meetings · no accounts, no servers ·{" "}
-        <a href="https://github.com/clousnamuyimba-collab/klauz" target="_blank" rel="noopener noreferrer">
+        <a href="https://github.com/klauzmeet/klauzmeet.github.io" target="_blank" rel="noopener noreferrer">
           Source
         </a>
       </footer>

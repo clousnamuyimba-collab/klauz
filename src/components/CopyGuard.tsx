@@ -29,7 +29,7 @@ export function UnauthorizedCopy() {
         <a className="btn primary big" href={OFFICIAL_URL}>
           Go to the official KlauzMeet
         </a>
-        <p className="muted small">Found this copy somewhere? Please report it at github.com/clousnamuyimba-collab/klauz/issues</p>
+        <p className="muted small">Found this copy somewhere? Please report it at github.com/klauzmeet/klauzmeet.github.io/issues</p>
       </div>
     </div>
   );

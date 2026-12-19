@@ -46,7 +46,7 @@ jobs:
           fi
 
           # Ignore the owner's own repositories
-          awk -F'\t' -v o="$OWNER/" 'index($1, o) != 1' found.tsv | sort -u -t$'\t' -k1,1 > alerts.tsv || true
+          awk -F'\t' -v o="$OWNER/" 'index($1, o) != 1 && index($1, "clousnamuyimba-collab/") != 1 && index($1, "klauzmeet/") != 1' found.tsv | sort -u -t$'\t' -k1,1 > alerts.tsv || true
           echo "Findings:"; cat alerts.tsv || true
 
           # Open one issue per new finding

@@ -42,7 +42,7 @@ export function Home() {
           <h1>
             <span className="grad">KlauzMeet</span>
             <br />
-            AI-powered video meetings, right in your browser.
+            Experience the endless power of video conferencing
           </h1>
           <p className="lead">
             Powered by AI: KlauzMeet AI, built by a team of experts, catches you up if you arrive late, pulls out the action items and writes
