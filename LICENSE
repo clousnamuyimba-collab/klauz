@@ -1,26 +1,26 @@
-Klauz is released under two licenses:
+KlauzMeet
+Copyright (c) 2026 clousnamuyimba-collab (https://github.com/clousnamuyimba-collab). All rights reserved.
 
-1. Source code (everything outside docs/): MIT License
+This software, including its source code, compiled code, design, text, guides
+in docs/, graphics and the KlauzMeet name, is proprietary.
 
-Copyright (c) 2026 Klauz contributors
+You may use KlauzMeet as a visitor through its official website:
+https://clousnamuyimba-collab.github.io/klauz/
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+Without prior written permission from the copyright holder, you may NOT:
+  - copy, reproduce, mirror or republish any part of KlauzMeet;
+  - host, deploy or serve KlauzMeet or any part of it on another website or service;
+  - modify, adapt, translate or create derivative works from it;
+  - sell, sublicense, distribute or otherwise make it available to others;
+  - remove or change any copyright, licence or ownership notice.
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+Viewing this repository on GitHub, and forking it within GitHub as GitHub's
+Terms of Service allow, grants no licence to use, run or publish the code
+anywhere else.
+
+To ask for permission, open an issue at
+https://github.com/clousnamuyimba-collab/klauz/issues
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-2. Guide text in docs/: Creative Commons Attribution 4.0 International (CC BY 4.0)
-   https://creativecommons.org/licenses/by/4.0/legalcode
+IMPLIED. IN NO EVENT SHALL THE COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM,
+DAMAGES OR OTHER LIABILITY ARISING FROM THE SOFTWARE OR ITS USE.

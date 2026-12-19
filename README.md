@@ -78,6 +78,8 @@ Every host action is signed, and each browser checks the signature, so nobody ca
 
 ## Working on the code
 
+This section is for the KlauzMeet team and anyone the owner has given written permission.
+
 ```bash
 npm install
 npm run dev      # http://localhost:5173/klauz/
@@ -91,4 +93,4 @@ Built with React 19, TypeScript, Vite, Trystero and marked. There is no backend.
 
 ## License
 
-Code: MIT. Guides in `docs/`: CC BY 4.0. See [LICENSE](LICENSE).
+Copyright © 2026 clousnamuyimba-collab. **All rights reserved.** KlauzMeet is proprietary: you may use it through the official website, but you may not copy, host, modify or redistribute any part of it without written permission. See [LICENSE](LICENSE).

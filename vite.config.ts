@@ -18,6 +18,16 @@ const CSP = [
   "base-uri 'self'",
   "form-action 'self'",
 ].join("; ");
+// Copyright notice stamped at the top of every published script.
+const NOTICE =
+  "/*! KlauzMeet (c) 2026 clousnamuyimba-collab. All rights reserved. Proprietary: copying, hosting or redistributing without written permission is prohibited. Official site: https://clousnamuyimba-collab.github.io/klauz/ */\n";
+const notice = (): Plugin => ({
+  name: "klauz-notice",
+  apply: "build",
+  generateBundle(_opts, bundle) {
+    for (const file of Object.values(bundle)) if (file.type === "chunk") file.code = NOTICE + file.code;
+  },
+});
 const csp = (): Plugin => ({
   name: "klauz-csp",
   apply: "build",
@@ -27,7 +37,7 @@ const csp = (): Plugin => ({
 // Served from https://<user>.github.io/klauz/ on GitHub Pages.
 export default defineConfig({
   base: process.env.KLAUZ_BASE ?? "/klauz/",
-  plugins: [react(), csp()],
+  plugins: [react(), csp(), notice()],
   build: { outDir: "dist", sourcemap: false, chunkSizeWarningLimit: 900 },
   test: { environment: "node" },
 });

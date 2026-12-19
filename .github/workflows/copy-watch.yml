@@ -1,0 +1,60 @@
+# Looks for copies of KlauzMeet on GitHub and alerts the owner.
+#
+# 1. Forks of this repository are always checked (no setup needed).
+# 2. Copies uploaded to other repositories are found by searching GitHub for
+#    KlauzMeet's hidden ownership marker. GitHub only allows this search with a
+#    personal token: add one as the repository secret COPY_WATCH_TOKEN
+#    (a fine-grained token with no extra permissions is enough).
+#
+# Each new finding opens an issue labelled "copy-alert", which notifies the owner.
+name: Copy watch
+on:
+  schedule:
+    - cron: "41 5 * * *" # every day
+  workflow_dispatch:
+permissions:
+  contents: read
+  issues: write
+concurrency: copy-watch
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Look for copies and alert
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SEARCH_TOKEN: ${{ secrets.COPY_WATCH_TOKEN }}
+          REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+          MARKER: KlauzMeet-owned-by-clousnamuyimba-collab-c7f1e94b
+        run: |
+          set -euo pipefail
+          gh label create copy-alert --repo "$REPO" --color B60205 --description "Possible unauthorised copy of KlauzMeet" 2>/dev/null || true
+          : > found.tsv
+
+          # Forks of this repository
+          gh api "repos/$REPO/forks?per_page=100" --paginate \
+            --jq '.[] | [.full_name, .html_url, "a fork of this repository"] | @tsv' >> found.tsv || true
+
+          # Other repositories that contain KlauzMeet's ownership marker
+          if [ -n "${SEARCH_TOKEN:-}" ]; then
+            GH_TOKEN="$SEARCH_TOKEN" gh api -X GET search/code -f q="\"$MARKER\"" -f per_page=100 \
+              --jq '.items[] | [.repository.full_name, .repository.html_url, "contains KlauzMeet code (" + .path + ")"] | @tsv' \
+              | sort -u >> found.tsv || echo "Code search failed; check the COPY_WATCH_TOKEN secret."
+          else
+            echo "COPY_WATCH_TOKEN is not set, so only forks were checked."
+          fi
+
+          # Ignore the owner's own repositories
+          awk -F'\t' -v o="$OWNER/" 'index($1, o) != 1' found.tsv | sort -u -t$'\t' -k1,1 > alerts.tsv || true
+          echo "Findings:"; cat alerts.tsv || true
+
+          # Open one issue per new finding
+          existing=$(gh api "repos/$REPO/issues?state=all&labels=copy-alert&per_page=100" --paginate --jq '.[].title')
+          while IFS=$'\t' read -r name url why; do
+            [ -z "$name" ] && continue
+            title="Possible copy of KlauzMeet: $name"
+            if printf '%s\n' "$existing" | grep -Fxq "$title"; then continue; fi
+            body=$(printf '@%s KlauzMeet may have been copied.\n\n- **Where:** %s\n- **Found:** %s\n- **Checked:** %s\n\nKlauzMeet is all rights reserved. If this copy was not made with your permission you can:\n1. Ask the owner to remove it.\n2. Send GitHub a copyright takedown request: https://github.com/contact/dmca\n\nClose this issue once it is handled.' "$OWNER" "$url" "$why" "$(date -u +%Y-%m-%d)")
+            gh issue create --repo "$REPO" --title "$title" --label copy-alert --body "$body"
+          done < alerts.tsv

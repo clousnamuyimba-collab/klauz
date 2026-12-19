@@ -1,3 +1,5 @@
+import { isOfficialHost } from "./lib/official";
+import { UnauthorizedCopy } from "./components/CopyGuard";
 import { DeviceClaimPage } from "./pages/DeviceLink";
 import { useEffect, useState } from "react";
 import { Home } from "./pages/Home";
@@ -30,6 +32,11 @@ function parse(hash: string) {
 }
 
 export function App() {
+  if (!isOfficialHost()) return <UnauthorizedCopy />;
+  return <OfficialApp />;
+}
+
+function OfficialApp() {
   const hash = useHash();
   const { parts, q } = parse(hash);
   const [route, arg] = parts;
