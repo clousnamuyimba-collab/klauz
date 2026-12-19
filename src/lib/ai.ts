@@ -2,12 +2,15 @@
 // The key never leaves this device except in the request to Anthropic.
 
 import { getSettings } from "./storage";
+import { currentKey, keyState } from "./keyVault";
 
 export class AiError extends Error {}
 
 export async function askClaude(system: string, prompt: string, maxTokens = 1200): Promise<string> {
-  const { anthropicKey, aiModel } = getSettings();
-  if (!anthropicKey) throw new AiError("Add your Claude API key in Settings to use KlauzMeet AI.");
+  const { aiModel } = getSettings();
+  const anthropicKey = currentKey();
+  if (!anthropicKey)
+    throw new AiError(keyState() === "locked" ? "Unlock your Claude key with your PIN to use KlauzMeet AI." : "Add your Claude API key in Settings to use KlauzMeet AI.");
   let res: Response;
   try {
     res = await fetch("https://api.anthropic.com/v1/messages", {

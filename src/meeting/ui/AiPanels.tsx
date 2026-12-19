@@ -3,7 +3,9 @@ import { renderMarkdown } from "../../lib/safeMarkdown";
 import { speechSupported, type Meeting } from "../engine";
 import { Panel, fmtTime, useMeeting } from "./common";
 import { askClaude, AiError, MEETING_SYSTEM, SUMMARY_PROMPT } from "../../lib/ai";
+import { keyState, onKeyChange } from "../../lib/keyVault";
 import { getSettings } from "../../lib/storage";
+import { UnlockKey } from "../../components/AiKeyCard";
 import { downloadText } from "../../lib/ics";
 
 export function Markdown({ text }: { text: string }) {
@@ -18,7 +20,9 @@ export function AiPanel({ m, onClose, onOpenSettings }: { m: Meeting; onClose: (
   const [turns, setTurns] = useState<Turn[]>([]);
   const [q, setQ] = useState("");
   const [busy, setBusy] = useState(false);
-  const hasKey = !!getSettings().anthropicKey;
+  const [ks, setKs] = useState(keyState());
+  useEffect(() => onKeyChange(() => setKs(keyState())), []);
+  const hasKey = ks === "unlocked" || ks === "tab" || ks === "plain";
   const end = useRef<HTMLDivElement>(null);
   useEffect(() => {
     end.current?.scrollIntoView({ block: "end" });
@@ -41,7 +45,13 @@ export function AiPanel({ m, onClose, onOpenSettings }: { m: Meeting; onClose: (
       <p className="muted small">
         Private to you. Answers come from this meeting's captions, chat, Q&A and polls, using your own Claude API key.
       </p>
-      {!hasKey && (
+      {ks === "locked" && (
+        <section className="card warn stack">
+          <p>🔒 Your Claude key is locked. Type your PIN to use KlauzMeet AI.</p>
+          <UnlockKey compact />
+        </section>
+      )}
+      {ks === "none" && (
         <section className="card warn">
           <p>Add your Claude API key to use KlauzMeet AI.</p>
           <button className="btn sm primary" onClick={onOpenSettings}>

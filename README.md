@@ -4,7 +4,7 @@
 
 👉 **Start a call: https://clousnamuyimba-collab.github.io/klauz/**
 
-KlauzMeet is a complete, AI-powered meeting platform that lives entirely on GitHub Pages. Its built-in assistant, KlauzMeet AI, runs on Claude: it catches latecomers up, finds the action items and writes the summary, and live captions turn speech into text as people talk. When you join a call, your browser connects straight to the other people in it, and everything you send is encrypted end to end. There are no accounts, no meeting servers and no stored recordings. You don't need a paid plan, and calls have no time limit.
+KlauzMeet is a complete, AI-powered meeting platform that lives entirely on GitHub Pages. Its built-in assistant, KlauzMeet AI, was built by a team of experts: it catches latecomers up, finds the action items and writes the summary, and live captions turn speech into text as people talk. When you join a call, your browser connects straight to the other people in it, and everything you send is encrypted end to end. There are no accounts, no meeting servers and no stored recordings. You don't need a paid plan, and calls have no time limit.
 
 ---
 

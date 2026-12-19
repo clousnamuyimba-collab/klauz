@@ -127,3 +127,31 @@ describe("safe markdown", () => {
     expect(isSafeUrl(" javascript:x")).toBe(false);
   });
 });
+
+import { RateLimiter, cleanName, looksLikeStaff, safetyCode, sdpFingerprint } from "../src/lib/guard";
+describe("meeting guard", () => {
+  it("limits floods", () => {
+    const r = new RateLimiter();
+    const ok = Array.from({ length: 10 }, (_, i) => r.allow("a", 8, 10_000, 1000 + i));
+    expect(ok.filter(Boolean)).toHaveLength(8);
+    expect(r.allow("a", 8, 10_000, 20_000)).toBe(true); // window passed
+    expect(r.allow("b", 8, 10_000, 1000)).toBe(true); // separate person
+  });
+  it("cleans names", () => {
+    expect(cleanName("  Amina\u202E\u200B  Nakato ")).toBe("Amina Nakato");
+    expect(cleanName("x".repeat(80))).toHaveLength(40);
+    expect(cleanName("")).toBe("Guest");
+  });
+  it("spots fake staff names", () => {
+    expect(looksLikeStaff("Host Clous")).toBe(true);
+    expect(looksLikeStaff("KlauzMeet Support")).toBe(true);
+    expect(looksLikeStaff("Hostel Manager")).toBe(false);
+    expect(looksLikeStaff("Amina")).toBe(false);
+  });
+  it("gives both sides the same safety code", async () => {
+    const a = "AB:CD:EF", b = "12:34:56";
+    expect(await safetyCode(a, b)).toBe(await safetyCode(b, a));
+    expect(await safetyCode(a, b)).not.toBe(await safetyCode(a, "12:34:57"));
+    expect(sdpFingerprint("v=0\r\na=fingerprint:sha-256 AA:BB:CC\r\n")).toBe("AA:BB:CC");
+  });
+});

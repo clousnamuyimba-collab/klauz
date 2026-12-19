@@ -70,7 +70,8 @@ export function ParticipantsPanel({ m, onClose }: { m: Meeting; onClose: () => v
             {self && " (You)"}
           </div>
           <div className="sub">
-            {m.isCreator && self ? "Host (creator)" : host ? "Host" : cohost ? "Co-host" : ""}
+            {m.impostor(userId) && <span className="impostor" title="This name looks like a host or staff member, but this person has no host role">⚠️ Not a host · </span>}
+            {m.isCreator && self ? "🛡️ Host (creator)" : host ? "🛡️ Host" : cohost ? "🛡️ Co-host" : ""}
             {b.open && p.room >= 0 ? ` · ${b.rooms[p.room] ?? "Breakout"}` : ""}
           </div>
         </div>
@@ -82,7 +83,7 @@ export function ParticipantsPanel({ m, onClose }: { m: Meeting; onClose: () => v
         <span className={p.mic ? "" : "dim red"}>
           <Icon name={p.mic ? "mic" : "micOff"} size={16} />
         </span>
-        {(mod || self) && (
+        {(
           <button className="icon-btn" onClick={() => setMenu(menu === userId ? null : userId)} aria-label={`More for ${p.name}`}>
             <Icon name="more" size={18} />
           </button>
@@ -149,6 +150,7 @@ export function ParticipantsPanel({ m, onClose }: { m: Meeting; onClose: () => v
             return (
               <>
                 {self && <button onClick={() => setEditing(true)}>Rename</button>}
+                {!self && <button onClick={() => void m.showSafetyCode(userId)}>Check safety code</button>}
                 {self && p.hand > 0 && <button onClick={() => m.toggleHand()}>Lower my hand</button>}
                 {mod && !self && p.mic && <button onClick={() => m.muteUser(userId)}>Mute</button>}
                 {mod && !self && !p.mic && <button onClick={() => m.askUnmute(userId)}>Ask to unmute</button>}

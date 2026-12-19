@@ -1,5 +1,20 @@
 import { KLAUZ_FINGERPRINT, OFFICIAL_URL } from "../lib/official";
 
+/** Shown when another website tries to load KlauzMeet inside its own page. */
+export function FramedNotice() {
+  return (
+    <div className="copy-guard" role="alert">
+      <div className="copy-guard-card">
+        <h1>KlauzMeet opens on its own</h1>
+        <p>For your safety, KlauzMeet can't be used inside another website.</p>
+        <a className="btn primary big" href={OFFICIAL_URL} target="_blank" rel="noopener noreferrer">
+          Open KlauzMeet
+        </a>
+      </div>
+    </div>
+  );
+}
+
 /** Shown instead of the app when KlauzMeet is running on a site that isn't the official one. */
 export function UnauthorizedCopy() {
   return (

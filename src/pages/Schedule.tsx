@@ -51,7 +51,7 @@ export function SchedulePage() {
       title: title.trim() || "KlauzMeet meeting",
       start: new Date(when).toISOString(),
       durationMin: dur,
-      passcode: usePass ? randomCode(6) : "",
+      passcode: usePass ? randomCode(12) : "",
       waitingRoom,
       createdAt: new Date().toISOString(),
     };

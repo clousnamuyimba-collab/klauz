@@ -14,6 +14,8 @@ export type Settings = {
   separateAudio: boolean; // recordings also save one audio file per person
   autoSaveChat: boolean; // download the chat as a .txt file when leaving a meeting
   autoHideControls: boolean; // hide the meeting toolbar while presenting
+  hideIp: boolean; // send calls through the TURN server so others can't see my IP address
+  waitingRoomByDefault: boolean; // new instant meetings start with the waiting room on
 };
 
 export type ScheduledMeeting = {
@@ -81,6 +83,8 @@ export const DEFAULT_SETTINGS: Settings = {
   separateAudio: false,
   autoSaveChat: false,
   autoHideControls: true,
+  hideIp: false,
+  waitingRoomByDefault: false,
 };
 export const getSettings = (): Settings => read<Settings>(K.settings, DEFAULT_SETTINGS);
 export const saveSettings = (s: Settings) => write(K.settings, s);

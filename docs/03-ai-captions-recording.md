@@ -6,7 +6,9 @@
 Turn on captions from **More**. Your own browser listens to your voice and writes it out for everyone, so the words appear under each speaker's name. This works in Chrome, Edge and Safari. A host can switch captions on for the whole room, and anyone can download the transcript afterwards.
 
 ## The AI assistant
-KlauzMeet AI runs on Claude using an API key you add in **Settings**. The key never leaves your browser. During a call it can bring you up to speed if you arrived late, pull out the action items, or tell you whether your name came up. After the call it writes a tidy summary of decisions and next steps.
+KlauzMeet AI, built by a team of experts, switches on when you add a Claude API key in **Settings**. The key stays in your browser, locked with your PIN if you choose. During a call it can bring you up to speed if you arrived late, pull out the action items, or tell you whether your name came up. After the call it writes a tidy summary of decisions and next steps.
+
+When you add your key you choose how to keep it: locked with a PIN (you type the PIN once each visit), or only until you close the tab. You can lock or remove it any time in Settings.
 
 ## Recording
 Press **Record** under **More** and KlauzMeet captures the call straight to your device:

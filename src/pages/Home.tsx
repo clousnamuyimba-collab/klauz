@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { getHistory, getMeetings, getProfile, type ScheduledMeeting } from "../lib/storage";
+import { getHistory, getMeetings, getProfile, getSettings, type ScheduledMeeting } from "../lib/storage";
 import { joinLink, parseJoinInput, prettyId, randomCode, roomIdFor } from "../lib/ids";
 import { getMyUserId } from "../meeting/identity";
 import { Icon } from "../meeting/ui/common";
@@ -23,7 +23,9 @@ export function Home() {
 
   const startNow = async () => {
     const id = await newRoomId();
-    location.hash = `#/j/${encodeURIComponent(id)}?title=${encodeURIComponent(name ? `${name}'s meeting` : "Instant meeting")}`;
+    // Every meeting gets a strong passcode in its link, which also encrypts how browsers find each other.
+    const q = new URLSearchParams({ pwd: randomCode(12), title: name ? `${name}'s meeting` : "Instant meeting", ...(getSettings().waitingRoomByDefault ? { wr: "1" } : {}) });
+    location.hash = `#/j/${encodeURIComponent(id)}?${q}`;
   };
   const join = (e: React.FormEvent) => {
     e.preventDefault();
@@ -43,7 +45,7 @@ export function Home() {
             AI-powered video meetings, right in your browser.
           </h1>
           <p className="lead">
-            Powered by AI: KlauzMeet AI, built on Claude, catches you up if you arrive late, pulls out the action items and writes
+            Powered by AI: KlauzMeet AI, built by a team of experts, catches you up if you arrive late, pulls out the action items and writes
             the summary when you're done, while live captions put every word on screen. It's free, with no sign-up, no download and
             no time limit, and your call travels straight between the people in it, encrypted end to end.
           </p>

@@ -3,6 +3,7 @@ import { getProfile, getSettings, saveProfile, saveSettings, pickColor, turnServ
 import { askClaude, AiError } from "../lib/ai";
 import { Toggle } from "../meeting/ui/PeoplePanels";
 import { DeviceLinkCard } from "./DeviceLink";
+import { AiKeyCard } from "../components/AiKeyCard";
 
 const LANGS = [
   ["en-US", "English (US)"],
@@ -21,12 +22,12 @@ export function SettingsPage() {
   const [p, setP] = useState(getProfile());
   const [s, setS] = useState(getSettings());
   const [saved, setSaved] = useState(false);
-  const [test, setTest] = useState("");
   const turnOk = !s.turnJson.trim() || turnServers(s.turnJson).length > 0;
 
   const save = () => {
     saveProfile({ ...p, color: pickColor(p.name || "x") });
-    saveSettings(s);
+    // the API key is managed by the key vault, never by this form
+    saveSettings({ ...s, anthropicKey: getSettings().anthropicKey });
     setSaved(true);
     setTimeout(() => setSaved(false), 2000);
   };
@@ -83,35 +84,40 @@ export function SettingsPage() {
           <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener noreferrer">
             console.anthropic.com
           </a>
-          . Usage is billed to your Anthropic account. The key stays in this browser and goes only to Anthropic.
+          . Usage is billed to your Anthropic account. The key stays in this browser, encrypted if you choose a PIN, and goes only to Anthropic.
         </p>
-        <label>
-          API key
-          <input type="password" value={s.anthropicKey} onChange={(e) => setS({ ...s, anthropicKey: e.target.value.trim() })} placeholder="sk-ant-…" autoComplete="off" />
-        </label>
+        <AiKeyCard
+          onTest={async () => {
+            try {
+              await askClaude("Reply with exactly: OK", "Test", 10);
+              return "✅ Key works.";
+            } catch (e) {
+              return `❌ ${e instanceof AiError ? e.message : "Failed."}`;
+            }
+          }}
+        />
         <label>
           Model
           <input value={s.aiModel} onChange={(e) => setS({ ...s, aiModel: e.target.value.trim() })} />
         </label>
-        <div className="row gap-s">
-          <button
-            className="btn sm"
-            disabled={!s.anthropicKey}
-            onClick={async () => {
-              saveSettings(s);
-              setTest("Testing…");
-              try {
-                await askClaude("Reply with exactly: OK", "Test", 10);
-                setTest("✅ Key works.");
-              } catch (e) {
-                setTest(`❌ ${e instanceof AiError ? e.message : "Failed."}`);
-              }
-            }}
-          >
-            Test key
-          </button>
-          <span className="small">{test}</span>
-        </div>
+      </section>
+
+      <section className="card stack">
+        <h2>Privacy & safety</h2>
+        <Toggle
+          label="Start my new meetings with the waiting room on (you let each person in)"
+          on={s.waitingRoomByDefault}
+          onChange={() => setS({ ...s, waitingRoomByDefault: !s.waitingRoomByDefault })}
+        />
+        <Toggle
+          label={turnOk && s.turnJson.trim() ? "Hide my IP address (send my calls through the TURN server below)" : "Hide my IP address (add a TURN server below first)"}
+          on={s.hideIp && !!s.turnJson.trim()}
+          onChange={() => s.turnJson.trim() && setS({ ...s, hideIp: !s.hideIp })}
+        />
+        <p className="muted small">
+          Every new meeting gets a strong passcode in its link. In a call, open People → ⋯ → Check safety code and compare the emojis with that
+          person: if they match, nobody is listening in.
+        </p>
       </section>
 
       <section className="card stack">

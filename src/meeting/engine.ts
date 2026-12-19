@@ -5,6 +5,7 @@
 // passcode, and gives us signed shared state, so host powers (waiting room,
 // mute, remove, polls…) can't be faked by other participants.
 
+import { RateLimiter, cleanName, cleanText, looksLikeStaff, safetyCode, sdpFingerprint } from "../lib/guard";
 import { getRelaySockets, joinRoom, roles, type RolesPluginApi, type Room, type TurnServerConfig, type UserIdentity } from "trystero";
 import { getHostIdentity } from "./identity";
 import {
@@ -374,6 +375,8 @@ export class Meeting {
           ...(o.relays?.length ? { relayConfig: { urls: o.relays } } : {}),
           identity,
           ...(turn.length ? { turnConfig: turn as TurnServerConfig[] } : {}),
+          // "Hide my IP": only connect through the TURN relay, never directly
+          ...(turn.length && getSettings().hideIp ? { rtcConfig: { iceTransportPolicy: "relay" as RTCIceTransportPolicy } } : {}),
           use: [roles()],
         },
         this.roomId,
@@ -504,13 +507,15 @@ export class Meeting {
       const last = this.acceptedNotes;
       const by = ctx?.userId;
       if (by && by !== this.selfUserId && !this.isPrivileged(by) && (last.hostsOnly || !!n.hostsOnly !== !!last.hostsOnly)) return;
-      this.acceptedNotes = n;
+      this.acceptedNotes = { ...n, text: cleanText(n.text, 50_000), name: cleanName(n.name) };
       this.bump();
     });
     a.chat.onMessage((m, { userId }) => {
       if (m.from !== userId) return; // can't speak for others
       if (!this.isAdmitted(userId)) return;
-      if (this.chat.some((x) => x.id === m.id)) return;
+      if (typeof m.id !== "string" || this.chat.some((x) => x.id === m.id)) return;
+      if (!this.allowFrom(userId, "chat", 8)) return;
+      m = { ...m, name: cleanName(m.name), text: cleanText(m.text, 2000), ts: Math.min(Number(m.ts) || Date.now(), Date.now() + 60_000) };
       this.chat.push(m);
       this.chat = this.chat.slice(-500);
       this.saveChat();
@@ -518,11 +523,15 @@ export class Meeting {
       this.bump();
     });
     a.react.onMessage((x, { userId }) => {
-      if (x.from !== userId) return;
+      if (x.from !== userId || !this.isAdmitted(userId)) return;
+      if (!this.allowFrom(userId, "react", 12)) return;
+      x = { ...x, emoji: cleanText(x.emoji, 8) };
       this.pushReaction(x);
     });
     a.caption.onMessage((c, { userId }) => {
-      if (c.from !== userId) return;
+      if (c.from !== userId || !this.isAdmitted(userId)) return;
+      if (!this.allowFrom(userId, "caption", 40)) return;
+      c = { ...c, name: cleanName(c.name), text: cleanText(c.text, 500) };
       this.addCaption(c);
     });
     a.qaPrivate.onMessage((m) => {
@@ -611,12 +620,23 @@ export class Meeting {
     const online = new Set([this.selfUserId, ...this.peerUser.values()]);
     return Object.entries(all)
       .filter(([u]) => online.has(u))
-      .map(([userId, p]) => ({ userId, p, self: userId === this.selfUserId }))
+      .map(([userId, p]) => ({ userId, p: userId === this.selfUserId ? p : Meeting.clean(p), self: userId === this.selfUserId }))
       .sort((x, y) => x.p.joinedAt - y.p.joinedAt);
   }
   profile(userId: string): PeerProfile | undefined {
     if (userId === this.selfUserId && this.myProfile) return this.myProfile;
-    return this.profileState?.getAll()[userId];
+    const p = this.profileState?.getAll()[userId];
+    return p && Meeting.clean(p);
+  }
+  private static cleanCache = new WeakMap<PeerProfile, PeerProfile>();
+  /** Others' profiles with safe names (no hidden characters, sensible length). */
+  private static clean(p: PeerProfile): PeerProfile {
+    let c = Meeting.cleanCache.get(p);
+    if (!c) {
+      c = { ...p, name: cleanName(p.name), color: /^#[0-9a-f]{3,8}$/i.test(p.color) ? p.color : "#64748b" };
+      Meeting.cleanCache.set(p, c);
+    }
+    return c;
   }
   get me(): PeerProfile | undefined {
     return this.selfUserId ? this.profile(this.selfUserId) : undefined;
@@ -1084,7 +1104,9 @@ export class Meeting {
     const meta = this.qaMeta;
     const out: (Question & { key: string; from: string; name: string; votes: number; voted: boolean; meta: QaMeta[string] })[] = [];
     for (const [from, qs] of Object.entries(all)) {
-      for (const q of qs ?? []) {
+      if (!Array.isArray(qs)) continue;
+      for (const raw of qs.slice(0, 30)) {
+        const q = { ...raw, text: cleanText(raw.text, 500) };
         const key = `${from}:${q.id}`;
         const m = meta[key] ?? {};
         if (m.dismissed && !this.canModerate && from !== this.selfUserId) continue;
@@ -1335,6 +1357,46 @@ export class Meeting {
   }
 
   // ----- shared notes -----
+  // ----- protection against floods and impostors -----
+  private limiter = new RateLimiter();
+  private floodWarned = new Map<string, number>();
+  /** Accepts a message from someone unless they're sending too fast. */
+  private allowFrom(userId: string, kind: string, limit: number, windowMs = 10_000) {
+    if (this.limiter.allow(`${kind}:${userId}`, limit, windowMs)) return true;
+    const last = this.floodWarned.get(userId) ?? 0;
+    if (this.canModerate && Date.now() - last > 60_000) {
+      this.floodWarned.set(userId, Date.now());
+      this.say(`${this.profile(userId)?.name ?? "Someone"} is sending too fast, so some of their messages were blocked. You can remove them from People.`);
+    }
+    return false;
+  }
+  /** Someone whose display name pretends to be a host or staff, without the role. */
+  impostor(userId: string) {
+    const p = this.profile(userId);
+    return !!p && looksLikeStaff(p.name) && !this.isPrivileged(userId);
+  }
+  /** Shows the safety code with someone as a notice. */
+  async showSafetyCode(userId: string) {
+    const name = this.profile(userId)?.name ?? "them";
+    const code = await this.safetyCodeWith(userId);
+    this.say(
+      code
+        ? `Safety code with ${name}: ${code}. Ask them to read theirs aloud. If it matches, your call with them is private.`
+        : `No direct connection with ${name} yet, so there's no safety code. Try again in a moment.`,
+    );
+  }
+  /** Emoji code for my encrypted connection with this person; matching codes mean no one is listening in. */
+  async safetyCodeWith(userId: string): Promise<string | null> {
+    const peers = this.room?.getPeers() ?? {};
+    for (const pid of this.peerIdsOf(userId)) {
+      const pc = peers[pid]?.connection;
+      const mine = sdpFingerprint(pc?.localDescription?.sdp);
+      const theirs = sdpFingerprint(pc?.remoteDescription?.sdp);
+      if (mine && theirs) return safetyCode(mine, theirs);
+    }
+    return null;
+  }
+
   private acceptedNotes: SharedNotes = { text: "", by: "", name: "", at: 0 };
   get notes(): SharedNotes {
     return this.acceptedNotes;

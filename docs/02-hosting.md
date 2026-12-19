@@ -22,7 +22,13 @@ Running a big session alone is hard, so bring in help. In **People**, tap **⋯*
 
 ## Hosting from your phone or a second computer
 Your host key is stored in the browser where you created the meeting. To carry it with you:
-1. On that browser, open **Settings → Use your host role on another device**.
-2. Press **Create device link**, then open the link on your other device and confirm.
+1. On that browser, open **Settings → Use your host role on another device** and press **Create device link**.
+2. Open the link on your other device.
+3. Type the one-time code that appears on your first screen.
 
-Keep that link to yourself. Anyone who opens it can run your meetings.
+The link is locked with that code, so the link on its own is useless. Never send the link and the code together.
+
+## Spotting trouble
+- A 🛡️ shield next to a name means a real host or co-host.
+- **⚠️ Not a host** appears beside anyone whose name pretends to be a host, admin or staff member without the role.
+- If someone floods the chat or reactions, KlauzMeet blocks the extra messages and tells you, so you can remove them.

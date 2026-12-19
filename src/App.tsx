@@ -1,5 +1,5 @@
 import { isOfficialHost } from "./lib/official";
-import { UnauthorizedCopy } from "./components/CopyGuard";
+import { FramedNotice, UnauthorizedCopy } from "./components/CopyGuard";
 import { DeviceClaimPage } from "./pages/DeviceLink";
 import { useEffect, useState } from "react";
 import { Home } from "./pages/Home";
@@ -33,7 +33,16 @@ function parse(hash: string) {
 
 export function App() {
   if (!isOfficialHost()) return <UnauthorizedCopy />;
+  if (isFramed()) return <FramedNotice />;
   return <OfficialApp />;
+}
+
+function isFramed() {
+  try {
+    return window.self !== window.top;
+  } catch {
+    return true;
+  }
 }
 
 function OfficialApp() {
