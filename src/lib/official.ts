@@ -6,7 +6,7 @@
  */
 
 /** The only places KlauzMeet is allowed to run. Add a custom domain here if you get one. */
-export const OFFICIAL_HOSTS = ["crypnest2.com", "www.crypnest2.com", "klauzmeet.github.io", "clousnamuyimba-collab.github.io", "localhost", "127.0.0.1", "[::1]"];
+export const OFFICIAL_HOSTS = ["klauzmeet.github.io", "clousnamuyimba-collab.github.io", "localhost", "127.0.0.1", "[::1]"];
 export const OFFICIAL_URL = "https://klauzmeet.github.io/";
 
 /** A unique marker that the copy-watch check searches for on GitHub. Don't change it. */
