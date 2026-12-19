@@ -1,4 +1,4 @@
-import { marked } from "marked";
+import { renderMarkdown } from "../lib/safeMarkdown";
 
 // The KlauzMeet guides in /docs are bundled into the app as the help center.
 const docs = import.meta.glob("../../docs/*.md", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
@@ -9,7 +9,7 @@ const slugs = Object.keys(bySlug).sort();
 const titleOf = (slug: string) => (bySlug[slug].match(/^#\s+(.+)$/m)?.[1] ?? slug).trim();
 
 function render(md: string) {
-  const html = marked.parse(md, { async: false }) as string;
+  const html = renderMarkdown(md);
   // Turn links between guide files into in-app links.
   return html
     .replace(/href="(?:\.\.\/)?README\.md"/g, 'href="#/help"')

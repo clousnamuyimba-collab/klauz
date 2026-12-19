@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { marked } from "marked";
+import { renderMarkdown } from "../../lib/safeMarkdown";
 import { speechSupported, type Meeting } from "../engine";
 import { Panel, fmtTime, useMeeting } from "./common";
 import { askClaude, AiError, MEETING_SYSTEM, SUMMARY_PROMPT } from "../../lib/ai";
@@ -7,9 +7,8 @@ import { getSettings } from "../../lib/storage";
 import { downloadText } from "../../lib/ics";
 
 export function Markdown({ text }: { text: string }) {
-  // marked output is rendered from Claude's text; strip any raw HTML first.
-  const safe = text.replace(/</g, "&lt;");
-  return <div className="md" dangerouslySetInnerHTML={{ __html: marked.parse(safe, { async: false }) as string }} />;
+  // AI text: raw HTML is escaped and only safe links are kept.
+  return <div className="md" dangerouslySetInnerHTML={{ __html: renderMarkdown(text) }} />;
 }
 
 type Turn = { q: string; a: string; error?: boolean };

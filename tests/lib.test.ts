@@ -113,3 +113,17 @@ describe("ids", () => {
     expect(parseJoinInput("hello")).toBeNull();
   });
 });
+
+import { renderMarkdown, isSafeUrl } from "../src/lib/safeMarkdown";
+describe("safe markdown", () => {
+  it("never renders script links or raw HTML", () => {
+    const html = renderMarkdown("[a](javascript:alert(1)) ![b](data:text/html,x) [c](JAVASCRIPT:x) <img src=x onerror=alert(1)>");
+    expect(html).not.toMatch(/javascript:|data:text|<img[^>]*onerror/i);
+    expect(html).toContain("#unsafe-link-removed");
+  });
+  it("keeps normal links", () => {
+    expect(renderMarkdown("[site](https://example.com) [mail](mailto:a@b.c) [guide](02-hosting.md)")).toContain('href="https://example.com"');
+    expect(isSafeUrl("02-hosting.md#x")).toBe(true);
+    expect(isSafeUrl(" javascript:x")).toBe(false);
+  });
+});
