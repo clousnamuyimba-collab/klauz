@@ -114,7 +114,7 @@ export function Home() {
 
       <section className="features">
         {[
-          ["ai", "Powered by AI", "KlauzMeet AI catches you up, lists action items and writes the summary. Add your Claude key in Settings to switch it on."],
+          ["ai", "KlauzMeet AI", "Catch up, list action items and get a summary, powered by AI."],
           ["cam", "Gallery & speakers", "Pages of up to 25 faces, or follow whoever is talking. Pin and spotlight anyone."],
           ["share", "Present smoothly", "Share a tab, window or screen with sound, switch tabs on the fly, and keep your audience in view."],
           ["shield", "Anyone can host", "Waiting room, passcodes, lock, mute all and remove. Make others hosts, and host from your phone."],
