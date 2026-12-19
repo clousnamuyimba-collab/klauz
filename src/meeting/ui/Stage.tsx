@@ -28,8 +28,9 @@ export function Stage({ m }: { m: Meeting }) {
     };
   };
   const tiles = plan.pageIdentities.map(camTile).filter((t): t is TileData => !!t);
+  // Presenters see their audience, not a copy of their own screen.
   const screens: TileData[] = people
-    .filter(({ p }) => p.screen)
+    .filter(({ p, self }) => p.screen && !self)
     .map(({ userId, p, self }) => ({ key: userId + ":screen", userId, p, self, kind: "screen", stream: self ? m.screenStream : m.mediaOf(userId).screen }));
 
   const tileProps = { m, mirror, pinned, setPinned };
@@ -48,6 +49,18 @@ export function Stage({ m }: { m: Meeting }) {
       </div>
     ) : null;
 
+  const myShare = m.screenStream ? (
+    <div className="my-share">
+      <Video stream={m.screenStream} />
+      <div className="row between">
+        <span>You're presenting</span>
+        <button className="link-btn" onClick={() => void m.stopScreenShare()}>
+          Stop
+        </button>
+      </div>
+    </div>
+  ) : null;
+
   if (screens.length) {
     const main = screens[screens.length - 1];
     return (
@@ -61,6 +74,7 @@ export function Stage({ m }: { m: Meeting }) {
           ))}
         </div>
         {pager}
+        {myShare}
       </div>
     );
   }
@@ -73,6 +87,7 @@ export function Stage({ m }: { m: Meeting }) {
         <Tile key={t.key} t={t} {...tileProps} />
       ))}
       {pager}
+      {myShare}
       {m.view === "speakers" && n <= 1 && <div className="stage-hint">People who speak will appear here.</div>}
     </div>
   );

@@ -10,12 +10,13 @@
 ## In the meeting
 | Button | What it does |
 |---|---|
-| Mute / Stop video | Turn your mic or camera on and off (shortcuts: **Alt+A**, **Alt+V**) |
+| Mute / Stop video | Turn your mic or camera on and off (shortcuts: **Alt+A**, **Alt+V**; **Alt+S** shares your screen, **Alt+H** hides the controls) |
 | Share | Share a window, tab or your whole screen. **More → Share screen with sound** includes computer audio |
 | People | Search everyone, filter by raised hands, hosts or unmuted, raise your hand, rename yourself |
 | Chat | Message everyone or one person privately |
 | React | Send an emoji or raise your hand |
 | Polls | Hosts create polls and graded quizzes; everyone answers live |
+| Notes | Shared notes everyone can edit live |
 | Q&A | Ask questions, upvote, see answers |
 | Rooms | Hosts open breakout rooms (automatic, manual or self-select) with a timer |
 | More | KlauzMeet AI, captions & transcript, recording, invite info, security |

@@ -61,6 +61,22 @@ export function SettingsPage() {
       </section>
 
       <section className="card stack">
+        <h2>Recording, chat & presenting</h2>
+        <Toggle
+          label="Also save one audio file per person when I record (clean up one speaker in an editor)"
+          on={s.separateAudio}
+          onChange={() => setS({ ...s, separateAudio: !s.separateAudio })}
+        />
+        <Toggle label="Save the chat as a .txt file when I leave a meeting" on={s.autoSaveChat} onChange={() => setS({ ...s, autoSaveChat: !s.autoSaveChat })} />
+        <Toggle
+          label="Fade the meeting toolbar while I present (hover to bring it back, or press Alt+H any time)"
+          on={s.autoHideControls}
+          onChange={() => setS({ ...s, autoHideControls: !s.autoHideControls })}
+        />
+        <p className="muted small">Recordings save straight to MP4 where your browser supports it (Chrome, Edge, Safari), with no conversion step. Chat is also kept on this device per meeting, so it's still there if you rejoin.</p>
+      </section>
+
+      <section className="card stack">
         <h2>KlauzMeet AI (Claude)</h2>
         <p className="muted small">
           KlauzMeet AI uses your own Claude API key, from{" "}

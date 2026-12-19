@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Meeting } from "./engine";
 import { getCamera, getMic, listDevices, makeLevelMeter } from "./media";
-import { MeetingRecorder, type RecSource } from "./recorder";
+import { MeetingRecorder, TrackRecorder, type RecSource } from "./recorder";
 import { Stage } from "./ui/Stage";
 import { Avatar, Icon, RemoteAudio, Video, copy, useMeeting } from "./ui/common";
 import { ChatPanel, ParticipantsPanel } from "./ui/PeoplePanels";
 import { BreakoutPanel, PollsPanel, QaPanel } from "./ui/EngagePanels";
 import { AiPanel, CaptionOverlay, CaptionsPanel, Markdown } from "./ui/AiPanels";
+import { NotesPanel } from "./ui/NotesPanel";
 import { addHistory, getProfile, getSettings, saveProfile, pickColor } from "../lib/storage";
 import { joinLink, prettyId, splitRoomId } from "../lib/ids";
 import { downloadBlob, downloadText, inviteText } from "../lib/ics";
@@ -29,13 +30,14 @@ export function MeetingPage(props: Props) {
             roomId: props.roomId,
             passcode: opts.passcode,
             name: opts.name,
-            micOn: opts.mic,
-            camOn: opts.cam,
+            micOn: opts.companion ? false : opts.mic,
+            camOn: opts.companion ? false : opts.cam,
             micDeviceId: opts.micId,
             camDeviceId: opts.camId,
             linkWaitingRoom: props.waitingRoom,
             title: opts.asGuest ? undefined : props.title,
             asGuest: opts.asGuest,
+            companion: opts.companion,
             relays: props.relays,
           });
           if (localStorage.getItem("klauz.debug.pageSize")) (window as unknown as { __meeting: Meeting }).__meeting = m;
@@ -50,7 +52,7 @@ export function MeetingPage(props: Props) {
 
 // ---------------- Pre-join (device check) ----------------
 
-type JoinChoice = { name: string; mic: boolean; cam: boolean; micId?: string; camId?: string; passcode: string; asGuest?: boolean };
+type JoinChoice = { name: string; mic: boolean; cam: boolean; micId?: string; camId?: string; passcode: string; asGuest?: boolean; companion?: boolean };
 
 function PreJoin({ roomId, passcode, onJoin }: Props & { onJoin: (o: JoinChoice) => void }) {
   const profile = getProfile();
@@ -125,10 +127,11 @@ function PreJoin({ roomId, passcode, onJoin }: Props & { onJoin: (o: JoinChoice)
   }, [mic, micId]);
 
   const [asGuest, setAsGuest] = useState(false);
+  const [companion, setCompanion] = useState(false);
   const join = () => {
     const n = name.trim() || "Guest";
     if (!asGuest) saveProfile({ name: n, color: profile.color || pickColor(n) });
-    onJoin({ name: n, mic, cam, micId, camId, passcode: pwd, asGuest });
+    onJoin({ name: companion ? `${n} (2nd device)` : n, mic, cam, micId, camId, passcode: pwd, asGuest, companion });
   };
 
   return (
@@ -199,6 +202,10 @@ function PreJoin({ roomId, passcode, onJoin }: Props & { onJoin: (o: JoinChoice)
               {[camErr, micErr].filter(Boolean).join(" ")} You can still join and turn them on later.
             </p>
           )}
+          <label className="choice small" title="Use a phone or tablet to watch the gallery and chat while you present from your computer">
+            <input type="checkbox" checked={companion} onChange={() => setCompanion(!companion)} /> Companion device: join with no mic, camera or
+            sound, to keep an eye on people and chat while presenting from another screen
+          </label>
           <button className="btn primary big full" onClick={join}>
             Join meeting
           </button>
@@ -213,7 +220,7 @@ function PreJoin({ roomId, passcode, onJoin }: Props & { onJoin: (o: JoinChoice)
 
 // ---------------- In meeting ----------------
 
-type PanelName = "people" | "chat" | "polls" | "qa" | "rooms" | "ai" | "captions" | "info" | null;
+type PanelName = "people" | "chat" | "polls" | "qa" | "rooms" | "ai" | "captions" | "info" | "notes" | null;
 const EMOJIS = ["👍", "👏", "❤️", "😂", "😮", "🎉"];
 
 function InMeeting({ m, onEnd }: { m: Meeting; onEnd: () => void }) {
@@ -223,6 +230,9 @@ function InMeeting({ m, onEnd }: { m: Meeting; onEnd: () => void }) {
   const [moreOpen, setMoreOpen] = useState(false);
   const [leaveOpen, setLeaveOpen] = useState(false);
   const [rec, setRec] = useState<MeetingRecorder | null>(null);
+  const tracksRec = useRef<TrackRecorder | null>(null);
+  const chatSaved = useRef(false);
+  const [barHidden, setBarHidden] = useState(false);
   const [, force] = useState(0);
   const [toast, setToast] = useState<string | null>(null);
   const started = useRef(Date.now());
@@ -243,7 +253,11 @@ function InMeeting({ m, onEnd }: { m: Meeting; onEnd: () => void }) {
 
   // meeting over
   useEffect(() => {
-    if (["removed", "ended", "left"].includes(m.phase)) onEnd();
+    if (["removed", "ended", "left"].includes(m.phase)) {
+      void finishRecording();
+      saveChatIfWanted();
+      onEnd();
+    }
   }, [m.phase, onEnd]);
 
   // warn before closing the tab
@@ -261,6 +275,8 @@ function InMeeting({ m, onEnd }: { m: Meeting; onEnd: () => void }) {
       if (!e.altKey) return;
       if (e.key.toLowerCase() === "a") void m.setMic(!m.micOn);
       if (e.key.toLowerCase() === "v") void m.setCam(!m.camOn);
+      if (e.key.toLowerCase() === "s") void (m.screenStream ? m.stopScreenShare() : m.startScreenShare());
+      if (e.key.toLowerCase() === "h") setBarHidden((x) => !x);
       if (e.key === "ArrowRight") m.setPage(m.plan.page + 1);
       if (e.key === "ArrowLeft") m.setPage(m.plan.page - 1);
     };
@@ -297,10 +313,8 @@ function InMeeting({ m, onEnd }: { m: Meeting; onEnd: () => void }) {
 
   const toggleRecord = async () => {
     if (rec) {
-      const { blob, ext } = await rec.stop();
-      setRec(null);
-      downloadBlob(`klauzmeet-recording-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-")}.${ext}`, blob);
-      setToast("Recording saved to your device.");
+      await finishRecording();
+      setToast(getSettings().separateAudio ? "Recording and one audio file per person saved to your device." : "Recording saved to your device.");
       void m.sendChat("⏹ Recording stopped.", null);
       return;
     }
@@ -310,6 +324,10 @@ function InMeeting({ m, onEnd }: { m: Meeting; onEnd: () => void }) {
     }
     const r = new MeetingRecorder(recSources, title);
     r.start();
+    if (getSettings().separateAudio && TrackRecorder.supported()) {
+      tracksRec.current = new TrackRecorder(recSources);
+      tracksRec.current.start();
+    }
     setRec(r);
     void m.sendChat("⏺ This meeting is being recorded.", null);
   };
@@ -331,8 +349,9 @@ function InMeeting({ m, onEnd }: { m: Meeting; onEnd: () => void }) {
   const livePolls = m.canModerate ? 0 : m.polls.filter((p) => p.status === "open" && !m.myAnswer(p.id)?.length).length;
 
   return (
-    <div className={`meeting ${panel ? "with-panel" : ""}`}>
-      {m.roomPeople()
+    <div className={`meeting ${panel ? "with-panel" : ""} ${barHidden || (m.screenStream && getSettings().autoHideControls) ? "bar-auto" : ""}`}>
+      {!m.companion &&
+        m.roomPeople()
         .filter((x) => !x.self)
         .map((x) => {
           const media = m.mediaOf(x.userId);
@@ -343,6 +362,20 @@ function InMeeting({ m, onEnd }: { m: Meeting; onEnd: () => void }) {
             </span>
           );
         })}
+      {(() => {
+        // a host speaking live to every breakout room
+        const v = m.voiceBroadcaster;
+        if (!v || v === m.selfUserId || m.companion || m.roomPeople().some((x) => x.userId === v)) return null;
+        const media = m.mediaOf(v);
+        return (
+          <span hidden>
+            <RemoteAudio stream={media.audio ?? media.cam} />
+          </span>
+        );
+      })()}
+      {m.voiceBroadcaster && m.voiceBroadcaster !== m.selfUserId && m.myRoom !== -1 && (
+        <div className="voice-banner">🎙️ {m.profile(m.voiceBroadcaster)?.name ?? "The host"} is speaking to all rooms</div>
+      )}
 
       <header className="topbar">
         <div className="row gap-s">
@@ -410,6 +443,7 @@ function InMeeting({ m, onEnd }: { m: Meeting; onEnd: () => void }) {
       {panel === "rooms" && <BreakoutPanel m={m} onClose={() => setPanel(null)} />}
       {panel === "ai" && <AiPanel m={m} onClose={() => setPanel(null)} onOpenSettings={() => window.open("#/settings", "_blank")} />}
       {panel === "captions" && <CaptionsPanel m={m} onClose={() => setPanel(null)} />}
+      {panel === "notes" && <NotesPanel m={m} onClose={() => setPanel(null)} />}
       {panel === "info" && <InfoPanel m={m} link={link} onClose={() => setPanel(null)} />}
 
       <footer className="toolbar">
@@ -443,6 +477,7 @@ function InMeeting({ m, onEnd }: { m: Meeting; onEnd: () => void }) {
             )}
           </div>
           <TbButton label="Polls" icon="poll" badge={livePolls} badgeWarn onClick={() => togglePanel("polls")} active={panel === "polls"} />
+          <TbButton label="Notes" icon="notes" onClick={() => togglePanel("notes")} active={panel === "notes"} />
           <TbButton label="Q&A" icon="qa" badge={m.canModerate ? openQ : 0} onClick={() => togglePanel("qa")} active={panel === "qa"} />
           {(m.canModerate || b.open) && <TbButton label="Rooms" icon="rooms" onClick={() => togglePanel("rooms")} active={panel === "rooms"} />}
           <div className="menu-wrap">
@@ -493,17 +528,35 @@ function InMeeting({ m, onEnd }: { m: Meeting; onEnd: () => void }) {
   );
 
   async function finishRecording() {
-    if (rec) {
-      const { blob, ext } = await rec.stop();
-      downloadBlob(`klauzmeet-recording.${ext}`, blob);
+    const r = rec;
+    const tr = tracksRec.current;
+    setRec(null);
+    tracksRec.current = null;
+    const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-");
+    if (r) {
+      const { blob, ext } = await r.stop();
+      downloadBlob(`klauzmeet-recording-${stamp}.${ext}`, blob);
     }
+    if (tr) {
+      const files = await tr.stop();
+      const safe = (x: string) => x.replace(/[^\p{L}\p{N} _-]/gu, "").trim() || "person";
+      files.forEach((f, i) => setTimeout(() => downloadBlob(`klauzmeet-audio-${stamp}-${safe(f.label)}.${f.ext}`, f.blob), 400 * (i + 1)));
+    }
+  }
+  function saveChatIfWanted() {
+    if (chatSaved.current || !getSettings().autoSaveChat) return;
+    if (!m.chat.some((x) => m.visibleChat(x))) return;
+    chatSaved.current = true;
+    downloadText(`klauzmeet-chat-${new Date().toISOString().slice(0, 10)}.txt`, m.chatText());
   }
   async function leaveNow() {
     await finishRecording();
+    saveChatIfWanted();
     await m.leave();
   }
   async function endAll() {
     await finishRecording();
+    saveChatIfWanted();
     await m.endForAll();
   }
 }

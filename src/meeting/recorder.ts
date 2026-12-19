@@ -9,6 +9,8 @@ export type RecSource = { key: string; label: string; stream: MediaStream | null
 export function pickMime(): string {
   const options = [
     "video/mp4;codecs=avc1,mp4a",
+    "video/mp4;codecs=avc1,opus",
+    "video/mp4",
     "video/webm;codecs=vp9,opus",
     "video/webm;codecs=vp8,opus",
     "video/webm",
@@ -182,3 +184,88 @@ export const initials = (name: string) =>
     .slice(0, 2)
     .map((w) => w[0]?.toUpperCase() ?? "")
     .join("") || "?";
+
+function pickAudioMime(): string {
+  const options = ["audio/mp4;codecs=mp4a", "audio/mp4", "audio/webm;codecs=opus", "audio/webm"];
+  return options.find((m) => typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported(m)) ?? "";
+}
+
+/**
+ * Records each person's voice into its own audio file, so one noisy speaker can be
+ * cleaned up on their own in an editor. Every file starts at the same moment as the
+ * main recording; people who join later get silence up to their first words.
+ */
+export class TrackRecorder {
+  private tracks = new Map<string, { label: string; rec: MediaRecorder; chunks: Blob[]; dest: MediaStreamAudioDestinationNode; src: MediaStreamAudioSourceNode | null; streamId: string }>();
+  private timer: ReturnType<typeof setInterval> | null = null;
+  private mime = pickAudioMime();
+  private silence: ConstantSourceNode | null = null;
+
+  constructor(private getSources: () => RecSource[]) {}
+
+  static supported() {
+    return typeof MediaRecorder !== "undefined" && !!pickAudioMime();
+  }
+
+  start() {
+    const ctx = getAudioContext();
+    this.silence = ctx.createConstantSource();
+    this.silence.offset.value = 0;
+    this.silence.start();
+    this.sync();
+    this.timer = setInterval(() => this.sync(), 1000);
+  }
+
+  private personKey(s: RecSource) {
+    return s.key.replace(/:(cam|audio)$/, "");
+  }
+
+  private sync() {
+    const ctx = getAudioContext();
+    for (const s of this.getSources()) {
+      if (s.kind === "screen") continue;
+      const key = this.personKey(s);
+      let t = this.tracks.get(key);
+      if (!t) {
+        const dest = ctx.createMediaStreamDestination();
+        this.silence?.connect(dest); // keeps the file running even while they're quiet
+        const rec = new MediaRecorder(dest.stream, { mimeType: this.mime });
+        const chunks: Blob[] = [];
+        rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+        rec.start(1000);
+        t = { label: s.label, rec, chunks, dest, src: null, streamId: "" };
+        this.tracks.set(key, t);
+      }
+      const stream = s.stream;
+      if (stream?.getAudioTracks().length && stream.id !== t.streamId) {
+        t.src?.disconnect();
+        try {
+          t.src = ctx.createMediaStreamSource(stream);
+          t.src.connect(t.dest);
+          t.streamId = stream.id;
+        } catch {
+          /* no live audio yet */
+        }
+      }
+    }
+  }
+
+  stop(): Promise<{ label: string; blob: Blob; ext: string }[]> {
+    if (this.timer) clearInterval(this.timer);
+    const type = this.mime.split(";")[0] || "audio/webm";
+    const ext = type.includes("mp4") ? "m4a" : "webm";
+    const all = [...this.tracks.values()].map(
+      (t) =>
+        new Promise<{ label: string; blob: Blob; ext: string }>((resolve) => {
+          const done = () => {
+            t.src?.disconnect();
+            resolve({ label: t.label, blob: new Blob(t.chunks, { type }), ext });
+          };
+          if (t.rec.state === "inactive") return done();
+          t.rec.onstop = done;
+          t.rec.stop();
+        }),
+    );
+    return Promise.all(all).finally(() => this.silence?.stop());
+  }
+}

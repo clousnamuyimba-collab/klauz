@@ -11,6 +11,9 @@ export type Settings = {
   lowBandwidth: boolean;
   mirrorSelf: boolean;
   relays: string; // optional custom signaling relays (wss://…), one per line
+  separateAudio: boolean; // recordings also save one audio file per person
+  autoSaveChat: boolean; // download the chat as a .txt file when leaving a meeting
+  autoHideControls: boolean; // hide the meeting toolbar while presenting
 };
 
 export type ScheduledMeeting = {
@@ -75,6 +78,9 @@ export const DEFAULT_SETTINGS: Settings = {
   lowBandwidth: false,
   mirrorSelf: true,
   relays: "",
+  separateAudio: false,
+  autoSaveChat: false,
+  autoHideControls: true,
 };
 export const getSettings = (): Settings => read<Settings>(K.settings, DEFAULT_SETTINGS);
 export const saveSettings = (s: Settings) => write(K.settings, s);

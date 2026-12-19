@@ -431,6 +431,20 @@ export function BreakoutPanel({ m, onClose }: { m: Meeting; onClose: () => void 
             </div>
           ))}
         </section>
+        <section className="card stack">
+          <strong>Speak to all rooms</strong>
+          <p className="muted small">Your voice goes live into every breakout room, for announcements like "5 minutes left".</p>
+          {m.voiceBroadcaster === m.selfUserId ? (
+            <button className="btn danger" onClick={() => void m.setVoiceBroadcast(false)}>
+              🎙️ Stop speaking to all rooms
+            </button>
+          ) : (
+            <button className="btn primary" disabled={!!m.voiceBroadcaster} onClick={() => void m.setVoiceBroadcast(true)}>
+              🎙️ Start speaking to all rooms
+            </button>
+          )}
+          {m.voiceBroadcaster && m.voiceBroadcaster !== m.selfUserId && <p className="muted small">{m.profile(m.voiceBroadcaster)?.name} is speaking to all rooms.</p>}
+        </section>
         <form
           className="stack"
           onSubmit={(e) => {

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Meeting } from "../engine";
 import { Avatar, Icon, Panel, fmtTime, useMeeting } from "./common";
+import { downloadText } from "../../lib/ics";
 
 const ROW = 52;
 
@@ -300,6 +301,14 @@ export function ChatPanel({ m, onClose }: { m: Meeting; onClose: () => void }) {
         })}
         <div ref={end} />
       </div>
+      {msgs.length > 0 && (
+        <div className="row between small muted chat-tools">
+          <span>Chat is saved on this device for this meeting.</span>
+          <button className="link-btn" onClick={() => downloadText(`klauzmeet-chat-${new Date().toISOString().slice(0, 10)}.txt`, m.chatText())}>
+            Save chat
+          </button>
+        </div>
+      )}
       <form
         className="chat-form"
         onSubmit={(e) => {

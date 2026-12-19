@@ -54,7 +54,10 @@ export type Breakouts = {
   selfSelect: boolean;
   endsAt: number; // 0 = no timer
   broadcast: { text: string; at: number } | null;
+  voiceTo?: string | null; // host whose live voice goes to every room
 };
+
+export type SharedNotes = { text: string; by: string; name: string; at: number; hostsOnly?: boolean };
 
 export type Poll = {
   id: string;
@@ -109,6 +112,7 @@ export type JoinOptions = {
   camDeviceId?: string;
   linkWaitingRoom: boolean; // from the invite link, used until the host's settings arrive
   asGuest?: boolean; // host chose to join their own meeting as a guest
+  companion?: boolean; // a second device: no mic, camera or sound, just to watch the gallery and chat
   relays?: string[]; // custom signaling relays from the invite link
   title?: string;
 };
@@ -133,6 +137,7 @@ const DEFAULT_BREAKOUTS: Breakouts = {
   selfSelect: false,
   endsAt: 0,
   broadcast: null,
+  voiceTo: null,
 };
 
 const uid = () => crypto.randomUUID().slice(0, 8);
@@ -160,6 +165,7 @@ export class Meeting {
   error = "";
   notice: { text: string; at: number } | null = null;
 
+  companion = false;
   roomId: string;
   hostUserId: string | null;
   selfUserId = "";
@@ -197,6 +203,7 @@ export class Meeting {
   private profileState!: ReturnType<Meeting["makeProfile"]>;
   private myProfile: PeerProfile | null = null;
   private settingsState!: ReturnType<Meeting["makeSettings"]>;
+  private notesState!: ReturnType<Meeting["makeNotes"]>;
   private breakoutState!: ReturnType<Meeting["makeBreakouts"]>;
   private pollsState!: ReturnType<Meeting["makePolls"]>;
   private answersState!: ReturnType<Meeting["makeAnswers"]>;
@@ -218,6 +225,7 @@ export class Meeting {
 
   constructor(private opts: JoinOptions) {
     this.roomId = opts.roomId;
+    this.companion = !!opts.companion;
     this.hostUserId = splitRoomId(opts.roomId).host;
     this.linkWaitingRoom = opts.linkWaitingRoom;
     this.initialTitle = opts.title;
@@ -300,6 +308,10 @@ export class Meeting {
   }
   private makeVotes() {
     return this.room.makeUserState<string[]>("votes", [], { roles: "*" });
+  }
+  private makeNotes() {
+    // shared meeting notes that everyone can edit live
+    return this.room.makeState<SharedNotes>("notes", { text: "", by: "", name: "", at: 0 }, { roles: "*" });
   }
   private makeQaMeta() {
     return this.room.makeState<QaMeta>("qa", {}, { roles: ["admin", "host", "cohost"] });
@@ -409,7 +421,9 @@ export class Meeting {
       this.questionsState = this.makeQuestions();
       this.votesState = this.makeVotes();
       this.qaMetaState = this.makeQaMeta();
+      this.notesState = this.makeNotes();
       this.actions = this.makeActions();
+      this.loadSavedChat();
 
       this.wire();
 
@@ -485,11 +499,21 @@ export class Meeting {
     this.qaMetaState.onChange(() => this.bump());
     r.onRoleChange(() => this.recompute());
 
+    this.notesState.onChange((n, ctx) => {
+      // Hosts can make notes read-only; then edits (and unlocking) from others are ignored.
+      const last = this.acceptedNotes;
+      const by = ctx?.userId;
+      if (by && by !== this.selfUserId && !this.isPrivileged(by) && (last.hostsOnly || !!n.hostsOnly !== !!last.hostsOnly)) return;
+      this.acceptedNotes = n;
+      this.bump();
+    });
     a.chat.onMessage((m, { userId }) => {
       if (m.from !== userId) return; // can't speak for others
       if (!this.isAdmitted(userId)) return;
+      if (this.chat.some((x) => x.id === m.id)) return;
       this.chat.push(m);
       this.chat = this.chat.slice(-500);
+      this.saveChat();
       if (!this.chatOpen && this.visibleChat(m)) this.unread++;
       this.bump();
     });
@@ -696,8 +720,12 @@ export class Meeting {
       const w = u ? this.wantsOf(u) : null;
       return !w || w.includes(this.selfUserId);
     }));
+    // A host speaking to all breakout rooms sends their voice to everyone.
+    const audioTargets = new Set(targets);
+    if (this.voiceBroadcaster === this.selfUserId && this.phase === "in")
+      for (const [peerId, userId] of this.peerUser) if (this.isAdmitted(userId)) audioTargets.add(peerId);
     for (const [stream, kind] of streams) {
-      const want = kind === "cam" ? videoTargets : targets;
+      const want = kind === "cam" ? videoTargets : kind === "audio" ? audioTargets : targets;
       const sent = this.sentTo.get(stream) ?? new Set<string>();
       const add = [...want].filter((t) => !sent.has(t));
       const remove = [...sent].filter((t) => !want.has(t));
@@ -848,10 +876,19 @@ export class Meeting {
       return;
     }
     try {
-      const s = await navigator.mediaDevices.getDisplayMedia({
+      // surfaceSwitching lets the presenter move to another tab ("Share this tab instead")
+      // without stopping the share; the meeting tab itself is left out of the picker.
+      const opts = {
         video: { frameRate: { ideal: 15, max: 30 } },
         audio: withAudio,
-      });
+        surfaceSwitching: "include",
+        selfBrowserSurface: "exclude",
+        systemAudio: withAudio ? "include" : "exclude",
+        monitorTypeSurfaces: "include",
+      } as DisplayMediaStreamOptions;
+      const s = await navigator.mediaDevices.getDisplayMedia(opts);
+      const vt = s.getVideoTracks()[0];
+      if (vt && "contentHint" in vt) vt.contentHint = "detail"; // keep text sharp
       s.getVideoTracks()[0]?.addEventListener("ended", () => void this.stopScreenShare());
       this.screenStream = s;
       await this.setProfile((p) => ({ ...p, screen: true }));
@@ -900,6 +937,7 @@ export class Meeting {
       room: this.myRoom,
     };
     this.chat.push(m);
+    this.saveChat();
     const targets = to
       ? this.peerIdsOf(to)
       : this.desiredTargets();
@@ -1284,7 +1322,77 @@ export class Meeting {
     });
   }
   async closeBreakouts() {
-    await this.breakoutState.set((b) => ({ ...b, open: false, endsAt: 0 }));
+    await this.breakoutState.set((b) => ({ ...b, open: false, endsAt: 0, voiceTo: null }));
+  }
+  /** The host whose voice currently reaches every breakout room, if any. */
+  get voiceBroadcaster(): string | null {
+    const b = this.breakouts;
+    return b.open && b.voiceTo && this.isPrivileged(b.voiceTo) ? b.voiceTo : null;
+  }
+  async setVoiceBroadcast(on: boolean) {
+    await this.breakoutState.set((b) => ({ ...b, voiceTo: on ? this.selfUserId : null }));
+    if (on && !this.micOn) await this.setMic(true);
+  }
+
+  // ----- shared notes -----
+  private acceptedNotes: SharedNotes = { text: "", by: "", name: "", at: 0 };
+  get notes(): SharedNotes {
+    return this.acceptedNotes;
+  }
+  get canEditNotes() {
+    return !this.notes.hostsOnly || this.canModerate;
+  }
+  async setNotes(text: string) {
+    if (!this.canEditNotes) return;
+    const next = { ...this.acceptedNotes, text: text.slice(0, 50_000), by: this.selfUserId, name: this.me?.name ?? "Someone", at: Date.now() };
+    this.acceptedNotes = next;
+    await this.notesState.set(next);
+  }
+  async setNotesHostsOnly(on: boolean) {
+    if (!this.canModerate) return;
+    const next = { ...this.acceptedNotes, hostsOnly: on };
+    this.acceptedNotes = next;
+    await this.notesState.set(next);
+  }
+
+  // ----- chat kept on this device, so it survives leaving and rejoining -----
+  private chatKey() {
+    return `klauz.chat.${this.roomId}`;
+  }
+  private saveTimer: ReturnType<typeof setTimeout> | null = null;
+  private saveChat() {
+    if (this.saveTimer) clearTimeout(this.saveTimer);
+    this.saveTimer = setTimeout(() => {
+      try {
+        const mine = this.chat.filter((m) => this.visibleChat(m)).slice(-500);
+        localStorage.setItem(this.chatKey(), JSON.stringify({ at: Date.now(), chat: mine }));
+      } catch {
+        /* storage full */
+      }
+    }, 500);
+  }
+  private loadSavedChat() {
+    try {
+      const raw = localStorage.getItem(this.chatKey());
+      if (!raw) return;
+      const { chat } = JSON.parse(raw) as { chat: ChatMsg[] };
+      const known = new Set(this.chat.map((m) => m.id));
+      this.chat = [...chat.filter((m) => !known.has(m.id)), ...this.chat].sort((x, y) => x.ts - y.ts);
+    } catch {
+      /* ignore */
+    }
+  }
+  /** Chat as plain text, for "Save chat". */
+  chatText(): string {
+    const t = (ts: number) => new Date(ts).toLocaleString([], { dateStyle: "short", timeStyle: "short" });
+    const name = (u: string) => this.profile(u)?.name ?? "someone";
+    return [
+      `KlauzMeet chat: ${this.settings.title}`,
+      "",
+      ...this.chat
+        .filter((m) => this.visibleChat(m))
+        .map((m) => `[${t(m.ts)}] ${m.name}${m.to ? ` (privately to ${m.to === this.selfUserId ? "you" : name(m.to)})` : ""}: ${m.text}`),
+    ].join("\n");
   }
   async broadcast(text: string) {
     const t = text.trim();

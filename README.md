@@ -30,6 +30,13 @@ KlauzMeet (formerly Klauz) is a full-featured video meeting platform that runs e
 - **Suspend participant activities** emergency button
 - End the meeting for everyone
 
+**Fixes for common meeting problems** (see [docs/06-common-problems-solved.md](docs/06-common-problems-solved.md))
+- Presenter view, tab switching while sharing, toolbar that fades while you present, Alt+S / Alt+H shortcuts
+- Companion device mode (join from your phone with no sound to watch chat and faces)
+- Hosts speak live into all breakout rooms
+- Shared notes everyone edits live; chat kept per meeting, Save chat, auto-save on leave
+- Recordings straight to MP4, optional separate audio file per person, no time limits
+
 **Engagement**
 - Polls (single or multiple choice, anonymous) and graded quizzes, with shared results
 - Moderated Q&A: upvotes, answer live or in writing, send answers privately, dismiss
