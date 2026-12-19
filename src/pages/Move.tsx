@@ -85,6 +85,25 @@ export function MovedPage() {
           </>
         )}
       </section>
+      <section className="card stack">
+        <h2>Clean up afterwards</h2>
+        <p className="small">Once you've moved in, erase your KlauzMeet data from this old address so nothing is left behind in this browser.</p>
+        <button
+          className="btn sm ghost"
+          onClick={() => {
+            if (!confirm("Erase all KlauzMeet data from the old address in this browser? Only do this after moving in.")) return;
+            for (const k of Object.keys(localStorage)) if (k.startsWith("klauz.") || k.startsWith("qa.")) localStorage.removeItem(k);
+            try {
+              sessionStorage.clear();
+            } catch {
+              /* ignore */
+            }
+            location.replace(OFFICIAL_URL);
+          }}
+        >
+          Erase my data from the old address
+        </button>
+      </section>
       <a href={OFFICIAL_URL}>Skip and go to the new address</a>
     </div>
   );

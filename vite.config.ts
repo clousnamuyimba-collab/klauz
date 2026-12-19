@@ -11,16 +11,20 @@ const CSP = [
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob: https:",
   "media-src 'self' blob: mediastream:",
-  "connect-src 'self' wss: ws://localhost:* https://api.anthropic.com",
+  // ws://localhost is only allowed in local test builds (KLAUZ_QA=1), never on the live site
+  `connect-src 'self' wss: https://api.anthropic.com${process.env.KLAUZ_QA ? " ws://localhost:*" : ""}`,
   "font-src 'self' data:",
   "worker-src 'self' blob:",
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",
+  "frame-src 'none'",
+  "manifest-src 'self'",
+  ...(process.env.KLAUZ_QA ? [] : ["upgrade-insecure-requests"]),
 ].join("; ");
 // Copyright notice stamped at the top of every published script.
 const NOTICE =
-  "/*! KlauzMeet (c) 2026 clousnamuyimba-collab. All rights reserved. Proprietary: copying, hosting or redistributing without written permission is prohibited. Official site: https://klauzmeet.github.io/ */\n";
+  "/*! KlauzMeet (c) 2026 clousnamuyimba-collab and the KlauzMeet organization. All rights reserved. Proprietary: copying, hosting or redistributing without written permission is prohibited. Official site: https://klauzmeet.github.io/ */\n";
 const notice = (): Plugin => ({
   name: "klauz-notice",
   apply: "build",
