@@ -4,6 +4,7 @@ import { askClaude, AiError } from "../lib/ai";
 import { Toggle } from "../meeting/ui/PeoplePanels";
 import { DeviceLinkCard } from "./DeviceLink";
 import { AiKeyCard } from "../components/AiKeyCard";
+import { HostKeyCard } from "../components/HostKeyLock";
 
 const LANGS = [
   ["en-US", "English (US)"],
@@ -156,6 +157,8 @@ export function SettingsPage() {
           Run a connection test →
         </a>
       </section>
+
+      <HostKeyCard />
 
       <DeviceLinkCard />
 

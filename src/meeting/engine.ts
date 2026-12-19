@@ -365,7 +365,10 @@ export class Meeting {
       // 2) identity: the host uses their saved key; guests get a throwaway one
       const hostId = await getHostIdentity();
       const amHost = !o.asGuest && this.hostUserId === hostId.userId;
-      const identity: UserIdentity | "none" = amHost ? hostId : "none";
+      // Everyone joins with their own saved key, so a removed person can't come back just by
+      // reloading. Only a host previewing their own meeting "as a guest" uses a throwaway one.
+      const identity: UserIdentity | "none" = o.asGuest ? "none" : hostId;
+      void amHost;
       const turn = turnServers();
 
       this.room = joinRoom(
@@ -537,28 +540,45 @@ export class Meeting {
     a.qaPrivate.onMessage((m) => {
       this.say(`Private answer from ${m.name}: ${m.text}`);
     });
-    a.history.onRequest(() => ({
-      chat: this.chat.filter((m) => !m.to && m.room === -1).slice(-200),
-      captions: this.captions.slice(-300),
-    }));
+    // Recent chat and captions for late joiners, but only for people who have been let in.
+    a.history.onRequest((_req, { userId }) => {
+      if (this.phase !== "in" || !this.isAdmitted(userId)) return { chat: [], captions: [] };
+      return {
+        chat: this.chat.filter((m) => !m.to && m.room === -1).slice(-200),
+        captions: this.captions.slice(-300),
+      };
+    });
     a.cmd.onMessage((c) => this.handleCmd(c));
 
-    // late joiner: ask one peer for recent chat & transcript
-    let askedHistory = false;
-    r.onPeerJoin(async ({ peerId }) => {
-      if (askedHistory) return;
-      askedHistory = true;
-      try {
-        const h = await a.history.request(null, { target: peerId, timeoutMs: 5000 });
-        const known = new Set(this.chat.map((m) => m.id));
-        this.chat = [...h.chat.filter((m) => !known.has(m.id)), ...this.chat].sort((x, y) => x.ts - y.ts);
-        const kc = new Set(this.captions.map((c) => c.id));
-        this.captions = [...h.captions.filter((c) => !kc.has(c.id)), ...this.captions].sort((x, y) => x.ts - y.ts);
-        this.bump();
-      } catch {
-        askedHistory = false;
-      }
-    });
+  }
+
+  // Late joiner: once I'm let in, ask a verified host or co-host (never just anyone) for recent chat.
+  private historyState: "todo" | "asking" | "done" = "todo";
+  private async fetchHistory() {
+    if (this.historyState !== "todo" || this.phase !== "in") return;
+    const target = [...this.peerUser.entries()].find(([, u]) => u !== this.selfUserId && this.isPrivileged(u));
+    if (!target) return;
+    this.historyState = "asking";
+    try {
+      const h = await this.actions.history.request(null, { target: target[0], timeoutMs: 5000 });
+      if (!this.isPrivileged(target[1])) throw new Error("not a host");
+      const chat = (Array.isArray(h?.chat) ? h.chat : []).slice(-200).flatMap((m) =>
+        typeof m?.id === "string" && typeof m.from === "string"
+          ? [{ ...m, to: null, room: -1, name: cleanName(m.name), text: cleanText(m.text, 2000), ts: Math.min(Number(m.ts) || 0, Date.now()) }]
+          : [],
+      );
+      const caps = (Array.isArray(h?.captions) ? h.captions : []).slice(-300).flatMap((c) =>
+        typeof c?.id === "string" ? [{ ...c, name: cleanName(c.name), text: cleanText(c.text, 500), ts: Math.min(Number(c.ts) || 0, Date.now()) }] : [],
+      );
+      const known = new Set(this.chat.map((m) => m.id));
+      this.chat = [...chat.filter((m) => !known.has(m.id)), ...this.chat].sort((x, y) => x.ts - y.ts);
+      const kc = new Set(this.captions.map((c) => c.id));
+      this.captions = [...caps.filter((c) => !kc.has(c.id)), ...this.captions].sort((x, y) => x.ts - y.ts);
+      this.historyState = "done";
+      this.bump();
+    } catch {
+      this.historyState = "todo";
+    }
   }
 
   private async setProfile(fn: (p: PeerProfile) => PeerProfile) {
@@ -680,6 +700,7 @@ export class Meeting {
       else phase = this.hostOnline() ? "waiting-room" : "waiting-host";
     }
     this.phase = phase;
+    if (phase === "in") void this.fetchHistory();
 
     // breakout assignment
     const b = this.breakouts;
@@ -1369,6 +1390,17 @@ export class Meeting {
       this.say(`${this.profile(userId)?.name ?? "Someone"} is sending too fast, so some of their messages were blocked. You can remove them from People.`);
     }
     return false;
+  }
+  /** Someone using the same name as a person who was here first. */
+  nameTwin(userId: string) {
+    const me = this.people().find((x) => x.userId === userId);
+    if (!me) return false;
+    const n = me.p.name.toLowerCase();
+    return this.people().some((x) => x.userId !== userId && x.p.name.toLowerCase() === n && x.p.joinedAt < me.p.joinedAt);
+  }
+  /** Removes everyone in the waiting room at once (e.g. a flood of fake joiners). */
+  async removeAllWaiting() {
+    for (const w of this.waitingPeople()) await this.remove(w.userId);
   }
   /** Someone whose display name pretends to be a host or staff, without the role. */
   impostor(userId: string) {

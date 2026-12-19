@@ -43,7 +43,7 @@ export function AiPanel({ m, onClose, onOpenSettings }: { m: Meeting; onClose: (
   return (
     <Panel title="KlauzMeet AI" onClose={onClose}>
       <p className="muted small">
-        Private to you. Answers come from this meeting's captions, chat, Q&A and polls, using your own Claude API key.
+        Private to you. Answers come from what people said and typed in this meeting, so double-check anything important before acting on it.
       </p>
       {ks === "locked" && (
         <section className="card warn stack">

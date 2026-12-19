@@ -70,6 +70,7 @@ export function ParticipantsPanel({ m, onClose }: { m: Meeting; onClose: () => v
             {self && " (You)"}
           </div>
           <div className="sub">
+            {m.nameTwin(userId) && <span className="impostor" title="Someone who joined earlier already uses this name">⚠️ Same name as someone else · </span>}
             {m.impostor(userId) && <span className="impostor" title="This name looks like a host or staff member, but this person has no host role">⚠️ Not a host · </span>}
             {m.isCreator && self ? "🛡️ Host (creator)" : host ? "🛡️ Host" : cohost ? "🛡️ Co-host" : ""}
             {b.open && p.room >= 0 ? ` · ${b.rooms[p.room] ?? "Breakout"}` : ""}
@@ -99,9 +100,14 @@ export function ParticipantsPanel({ m, onClose }: { m: Meeting; onClose: () => v
         <section className="card warn">
           <div className="row between">
             <strong>Waiting room ({waiting.length})</strong>
-            <button className="btn sm" onClick={() => m.admit(waiting.map((w) => w.userId))}>
-              Admit all
-            </button>
+            <div className="row gap-s">
+              <button className="btn sm" onClick={() => m.admit(waiting.map((w) => w.userId))}>
+                Admit all
+              </button>
+              <button className="btn sm ghost" onClick={() => confirm(`Remove all ${waiting.length} people waiting?`) && void m.removeAllWaiting()}>
+                Remove all
+              </button>
+            </div>
           </div>
           {waiting.slice(0, 20).map((w) => (
             <div key={w.userId} className="row between person">

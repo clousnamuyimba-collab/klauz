@@ -11,7 +11,8 @@ import {
 import { appBaseUrl, joinLink, prettyId, randomCode, roomIdFor } from "../lib/ids";
 import { buildIcs, downloadText, googleCalendarUrl, inviteText } from "../lib/ics";
 import { customRelays, getProfile } from "../lib/storage";
-import { getMyUserId } from "../meeting/identity";
+import { getHostIdentity, getMyUserId } from "../meeting/identity";
+import { compactPubOf, signText, verifyText } from "../lib/signing";
 import { Icon, copy } from "../meeting/ui/common";
 
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -58,9 +59,25 @@ export function BookingSetup() {
     if (c) localStorage.setItem(SAVED, JSON.stringify(c));
   }, [c]);
 
+  // The link is signed with the host key, so nobody can change it and pass it off as yours.
+  const [signedLink, setSignedLink] = useState("");
+  useEffect(() => {
+    if (!c) return;
+    let live = true;
+    void (async () => {
+      const id = await getHostIdentity();
+      const payload = encodeBooking({ ...c, pub: compactPubOf(id) });
+      const sig = await signText(id, payload);
+      if (live) setSignedLink(`${appBaseUrl()}#/book/${payload}~${sig}`);
+    })();
+    return () => {
+      live = false;
+    };
+  }, [c]);
+
   if (!c) return <div className="page narrow muted">Loading…</div>;
   const set = (patch: Partial<BookingConfig>) => setC({ ...c, ...patch });
-  const link = `${appBaseUrl()}#/book/${encodeBooking(c)}`;
+  const link = signedLink || "…";
   const valid = c.title.trim() && c.hostName.trim() && c.days.length && c.endMin > c.startMin && (c.hostEmail || c.hostWhatsApp);
 
   return (
@@ -231,7 +248,15 @@ export function BookingSetup() {
 // ---------------- Guest: book a time ----------------
 
 export function BookPage({ encoded }: { encoded: string }) {
-  const c = useMemo(() => decodeBooking(encoded), [encoded]);
+  const [payload, sig] = encoded.split("~");
+  const c = useMemo(() => decodeBooking(payload), [payload]);
+  // "ok": signed by the host; "bad": changed after signing; "unsigned": older link
+  const [trust, setTrust] = useState<"checking" | "ok" | "bad" | "unsigned">("checking");
+  useEffect(() => {
+    if (!c) return;
+    if (!sig || !c.pub) return setTrust("unsigned");
+    void verifyText(c.hostUserId, c.pub, payload, sig).then((ok) => setTrust(ok ? "ok" : "bad"));
+  }, [c, payload, sig]);
   const [slot, setSlot] = useState<number | null>(null);
   const [day, setDay] = useState<string | null>(null);
   const [name, setName] = useState(getProfile().name);
@@ -253,6 +278,14 @@ export function BookPage({ encoded }: { encoded: string }) {
 
   if (!c) return <div className="page narrow"><h1>This booking link doesn't work</h1><p className="muted">Ask the person who sent it for a new link.</p></div>;
 
+  if (trust === "bad")
+    return (
+      <div className="page narrow stack">
+        <h1>⚠️ This booking page has been changed</h1>
+        <p>Someone altered this link after it was created, so it can't be trusted. Don't book through it. Ask the person you want to meet for their link again.</p>
+      </div>
+    );
+
   if (booked) return <Booked c={c} roomId={booked.roomId} start={booked.start} name={name} email={email} answers={answers} />;
 
   const days = [...byDay.keys()];
@@ -267,6 +300,10 @@ export function BookPage({ encoded }: { encoded: string }) {
         <p className="muted">
           with {c.hostName} · {c.durationMin} min · KlauzMeet video call
         </p>
+        {trust === "ok" && <p className="ok small">🛡️ Verified: this booking page is signed by its host and hasn't been changed.</p>}
+        {trust === "unsigned" && (
+          <p className="warn small">This booking link was made by an older version of KlauzMeet and can't be verified. If anything looks wrong, ask the host for a new link.</p>
+        )}
       </div>
       {!slots.length && <p className="card">No times are available right now. Please check back later.</p>}
       {slots.length > 0 && (

@@ -155,3 +155,17 @@ describe("meeting guard", () => {
     expect(sdpFingerprint("v=0\r\na=fingerprint:sha-256 AA:BB:CC\r\n")).toBe("AA:BB:CC");
   });
 });
+
+import { createUserIdentity } from "trystero";
+import { compactPubOf, signText, userIdFromPub, verifyText } from "../src/lib/signing";
+describe("host signatures", () => {
+  it("derives the same ID as Trystero and verifies signatures", async () => {
+    const id = await createUserIdentity();
+    expect(await userIdFromPub(compactPubOf(id))).toBe(id.userId);
+    const sig = await signText(id, "booking page");
+    expect(await verifyText(id.userId, compactPubOf(id), "booking page", sig)).toBe(true);
+    expect(await verifyText(id.userId, compactPubOf(id), "booking page!", sig)).toBe(false);
+    const other = await createUserIdentity();
+    expect(await verifyText(id.userId, compactPubOf(other), "booking page", await signText(other, "booking page"))).toBe(false);
+  });
+});

@@ -21,4 +21,8 @@ If you find a security problem, please don't open a public issue. Use **Security
 - New meetings get strong passcodes; a setting turns the waiting room on by default, and another hides your IP address behind a TURN server.
 - KlauzMeet refuses to run inside another website's frame, or on any site other than the official one.
 - Build tools are pinned to exact versions, and nothing is published unless the dependency audit, type check and tests pass.
+- The host key can be locked with a PIN; booking links are signed by the host and checked by visitors' browsers.
+- Chat history is only shared with admitted people, only taken from verified hosts, and cleaned before display.
+- Everyone joins with a lasting key, so people removed by the meeting creator can't rejoin by reloading.
+- KlauzMeet AI treats meeting content as information only and flags attempts to steer it.
 - Dependabot and CodeQL watch the code for known weaknesses, and a daily copy watch looks for copies.

@@ -123,6 +123,11 @@ function Tile({ t, m, big, mirror, pinned, setPinned }: { t: TileData; m: Meetin
           {t.self && t.kind === "cam" ? " (You)" : ""}
           {host ? " · Host" : cohost ? " · Co-host" : ""}
         </span>
+        {t.kind === "cam" && m.nameTwin(t.userId) && (
+          <span className="impostor" title="Someone who joined earlier already uses this name">
+            ⚠️ Same name
+          </span>
+        )}
         {t.kind === "cam" && m.impostor(t.userId) && (
           <span className="impostor" title="This name looks like a host or staff member, but this person has no host role">
             ⚠️ Not a host

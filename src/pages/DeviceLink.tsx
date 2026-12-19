@@ -35,7 +35,7 @@ export function DeviceLinkCard() {
   const create = async () => {
     setBusy(true);
     const id = await getHostIdentity();
-    const key = getStoredIdentity() ?? exportUserIdentity(id);
+    const key = exportUserIdentity(id); // the real key, even if it's PIN-locked on this device
     const c = newCode();
     const sealed = await sealText(key, normalCode(c), LINK_ROUNDS);
     const base = location.href.split("#")[0];

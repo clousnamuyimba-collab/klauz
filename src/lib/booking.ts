@@ -22,6 +22,7 @@ export type BookingConfig = {
   noticeMin: number;
   questions: BookingQuestion[];
   relays?: string[]; // host's custom signaling relays, if any
+  pub?: string; // host's public key, so the page's signature can be checked
 };
 
 // ---- link encoding (base64url JSON) ----

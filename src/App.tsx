@@ -1,5 +1,6 @@
 import { isOfficialHost } from "./lib/official";
 import { FramedNotice, UnauthorizedCopy } from "./components/CopyGuard";
+import { UnlockHostScreen, useHostKeyState } from "./components/HostKeyLock";
 import { DeviceClaimPage } from "./pages/DeviceLink";
 import { useEffect, useState } from "react";
 import { Home } from "./pages/Home";
@@ -49,6 +50,9 @@ function OfficialApp() {
   const hash = useHash();
   const { parts, q } = parse(hash);
   const [route, arg] = parts;
+  const { locked } = useHostKeyState();
+  // A PIN-locked host key must be unlocked first (booking pages and help stay open to everyone).
+  if (locked && !["book", "help", "device"].includes(route ?? "")) return <UnlockHostScreen />;
 
   if (route === "j" && arg) {
     return (
