@@ -75,4 +75,4 @@ npx deno check supabase/functions/*/index.ts
 
 ## License
 
-Code: MIT (see [LICENSE](LICENSE)).
+Copyright © 2026 clousnamuyimba-collab. **All rights reserved.** KlauzMeet is proprietary: you may not copy, host, modify or redistribute any part of it without written permission. See [LICENSE](LICENSE).
